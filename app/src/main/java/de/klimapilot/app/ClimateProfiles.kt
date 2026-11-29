@@ -462,7 +462,9 @@ internal fun ClimateProfilesSection(deviceId: String, syncDeviceKey: String, dev
         val state = currentState ?: return
         val updated = profile.copy(
             power = state.power, mode = state.mode?.name,
-            targetTemp = state.presetTemp, fanSpeed = state.airFlow,
+            targetTemp = state.presetTemp,
+            // Only profiles that already set the fan take over the current one (Eco, see the editor's ⓘ).
+            fanSpeed = state.airFlow.takeIf { profile.fanSpeed != null },
             verticalSwing = state.windUD,
             horizontalSwing = state.windLR.takeIf { modelSupportsVaneLR == true },
             threeDAuto = state.entrust.takeIf { modelSupportsVaneLR == true },
