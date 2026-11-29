@@ -136,10 +136,12 @@ object Codec {
         )
     }
 
-    private fun commandBlock(s: AirconState, mode: Mode): IntArray {
+    private fun commandBlock(s: AirconState, mode: Mode, keepFan: Boolean): IntArray {
         val b = emptyBlock()
         b[2] = b[2] or (if (s.power) 3 else 2) or mode.command
-        b[3] = b[3] or CMD_AIRFLOW[s.airFlow]
+        // Without the fan bits the unit keeps its fan as it is – and with it ECONOMY from the remote
+        // control, which takes over the fan (test 29.11.2026). Only sent when the fan really changes.
+        if (!keepFan) b[3] = b[3] or CMD_AIRFLOW[s.airFlow]
         CMD_WIND_UD.getOrNull(s.windUD)?.let { (b2, b3) -> b[2] = b[2] or b2; b[3] = b[3] or b3 }
         CMD_WIND_LR.getOrNull(s.windLR)?.let { (b12, b11) -> b[12] = b[12] or b12; b[11] = b[11] or b11 }
         b[4] = b[4] or ((s.presetTemp / 0.5).toInt() + 128)
@@ -172,10 +174,10 @@ object Codec {
         return b
     }
 
-    fun encode(s: AirconState): String {
+    fun encode(s: AirconState, keepFan: Boolean = false): String {
         val mode = requireNotNull(s.mode) { "unknown mode" }
         require(s.airFlow in CMD_AIRFLOW.indices) { "unknown fan speed ${s.airFlow}" }
-        val bytes = withCrc(commandBlock(s, mode) + NO_SEGMENTS) + withCrc(receiveBlock(s, mode) + NO_SEGMENTS)
+        val bytes = withCrc(commandBlock(s, mode, keepFan) + NO_SEGMENTS) + withCrc(receiveBlock(s, mode) + NO_SEGMENTS)
         return Base64.getEncoder().encodeToString(ByteArray(bytes.size) { bytes[it].toByte() })
     }
 }

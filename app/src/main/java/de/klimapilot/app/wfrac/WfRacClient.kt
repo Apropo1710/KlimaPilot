@@ -159,8 +159,9 @@ class WfRacClient(
         return (expires - nowS()).coerceAtLeast(0).toInt()
     }
 
-    override suspend fun setStat(airconId: String, state: AirconState): AirconState {
-        val contents = request("setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state)))
+    override suspend fun setStat(airconId: String, state: AirconState, previous: AirconState?): AirconState {
+        val keepFan = previous != null && previous.airFlow == state.airFlow
+        val contents = request("setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)))
         ownLockUntil[airconId] = nowS() + WRITE_LOCK_S
         return Codec.decode(contents.getString("airconStat"))
     }

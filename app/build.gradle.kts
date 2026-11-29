@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 224
-        versionName = "0.5.94"
+        versionCode = 225
+        versionName = "0.5.95"
     }
 
     signingConfigs {

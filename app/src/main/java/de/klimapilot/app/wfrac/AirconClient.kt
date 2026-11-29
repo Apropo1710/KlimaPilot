@@ -38,7 +38,8 @@ interface AirconClient {
     suspend fun getStat(airconId: String): AirconState = getStatus(airconId).state
 
     /** Writes a full state frame and returns the state the unit reports back. */
-    suspend fun setStat(airconId: String, state: AirconState): AirconState
+    /** [previous] is the state the change was made from; an unchanged fan is then not sent. */
+    suspend fun setStat(airconId: String, state: AirconState, previous: AirconState? = null): AirconState
 
     /**
      * Writes require a registered account ([ACCOUNT_SLOTS] per unit). Re-registering the same

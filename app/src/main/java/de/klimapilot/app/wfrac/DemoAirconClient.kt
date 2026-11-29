@@ -40,7 +40,7 @@ class DemoAirconClient(private val now: () -> Long = System::currentTimeMillis) 
     override suspend fun getStatus(airconId: String): UnitStatus =
         mutex.withLock { UnitStatus(reported(), accounts = if (registered) 1 else 0) }
 
-    override suspend fun setStat(airconId: String, state: AirconState): AirconState = mutex.withLock {
+    override suspend fun setStat(airconId: String, state: AirconState, previous: AirconState?): AirconState = mutex.withLock {
         if (!registered) throw WfRacException(WfRacException.UNIT_REFUSED, "Demo-Modul verweigert Steuerung ohne Registrierung.", 2)
         advanceIndoor()
         this.state = roundTrip(state)
