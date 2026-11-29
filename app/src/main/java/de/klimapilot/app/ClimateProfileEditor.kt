@@ -78,7 +78,8 @@ internal fun ClimateProfileEditorDialog(
     var temp by remember(key) {
         mutableStateOf(((profile?.targetTemp ?: initialState?.presetTemp ?: 21.0) * 2).let { Math.round(it) / 2.0 }.coerceIn(16.0, 30.0))
     }
-    var includeFan by remember(key) { mutableStateOf(profile?.fanSpeed != null || fromState) }
+    // Default off, also when taken from the unit: a set fan speed ends ECONOMY from the remote control.
+    var includeFan by remember(key) { mutableStateOf(profile?.fanSpeed != null) }
     var fan by remember(key) { mutableIntStateOf((profile?.fanSpeed ?: initialState?.airFlow ?: 0).coerceIn(0, 4)) }
     var includeVertical by remember(key) { mutableStateOf(profile?.verticalSwing != null || fromState) }
     var vertical by remember(key) { mutableIntStateOf((profile?.verticalSwing ?: initialState?.windUD ?: 0).coerceIn(0, 4)) }
@@ -88,6 +89,7 @@ internal fun ClimateProfileEditorDialog(
     var include3d by remember(key) { mutableStateOf(vaneLR && (profile?.threeDAuto != null || fromState)) }
     var threeD by remember(key) { mutableStateOf(profile?.threeDAuto ?: initialState?.entrust ?: false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showFanInfo by remember { mutableStateOf(false) }
     // Until chosen by hand, a profile without an assignment follows its mode (heating = winter, cooling = summer).
     var seasonChoice by remember(key) { mutableStateOf(profile?.season?.takeIf { it in ProfileSeason.VALUES }) }
     // New profile: take over all values of an existing profile as a starting point, then change them.
@@ -219,7 +221,7 @@ internal fun ClimateProfileEditorDialog(
                                 }
                             }
                             RowDivider()
-                            Toggle("Lüfter", includeFan, value = ScheduleMath.fanLabels.getOrElse(fan) { "–" }.takeIf { includeFan }) { includeFan = it }
+                            Toggle("Lüfter mit ändern", includeFan, value = ScheduleMath.fanLabels.getOrElse(fan) { "–" }.takeIf { includeFan }, onInfo = { showFanInfo = true }) { includeFan = it }
                             AnimatedVisibility(includeFan) {
                                 Slider(
                                     value = fan.toFloat(), onValueChange = { fan = Math.round(it) },
@@ -257,6 +259,22 @@ internal fun ClimateProfileEditorDialog(
         }
     }
 
+    if (showFanInfo) {
+        KlimaPilotAlertDialog(
+            onDismissRequest = { showFanInfo = false },
+            confirmButton = { TextButton(onClick = { showFanInfo = false }) { Text("OK") } },
+            title = { Text("Lüfter mit ändern") },
+            text = {
+                Text(
+                    "Aus (Standard): Das Profil lässt den Lüfter, wie er gerade ist.\n\n" +
+                        "Warum: Der Eco-Modus (ECONOMY, nur über die Fernbedienung) regelt den Lüfter selbst und heizt sparsamer. " +
+                        "Setzt ein Profil oder Zeitplan eine Lüfterstufe, beendet die Anlage Eco. Temperatur, Modus und Lamellen " +
+                        "ändern Eco dagegen nicht.\n\nNur einschalten, wenn das Profil wirklich eine bestimmte Lüfterstufe braucht."
+                )
+            }
+        )
+    }
+
     if (showInfo) {
         KlimaPilotAlertDialog(
             onDismissRequest = { showInfo = false },
@@ -271,9 +289,13 @@ internal fun ClimateProfileEditorDialog(
 
 /** Setting header: the switch decides whether the profile sets this value. */
 @Composable
-private fun Toggle(label: String, checked: Boolean, value: String? = null, onChange: (Boolean) -> Unit) {
+private fun Toggle(label: String, checked: Boolean, value: String? = null, onInfo: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().height(48.dp).clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = if (checked) SText else SMuted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(label, color = if (checked) SText else SMuted, fontSize = 14.sp)
+        if (onInfo != null) Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { onInfo() }, contentAlignment = Alignment.Center) {
+            Text("ⓘ", color = SMuted, fontSize = 14.sp)
+        }
+        Spacer(Modifier.weight(1f))
         when {
             value != null -> Text(value, color = SBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 10.dp))
             !checked -> Text("unverändert", color = SMuted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
