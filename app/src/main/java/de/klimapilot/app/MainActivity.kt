@@ -919,6 +919,7 @@ private fun KlimaPilotApp(appVersion: String) {
         val address = prefs.getString("iobroker_server", null).orEmpty()
         if (address.isBlank() || devices.none { it.wfRacAirconId.isNotBlank() }) return@LaunchedEffect
         var first = true
+        var scriptChecked = false
         while (true) {
             EnergyIoBroker().exchange(address, devices.toList(), null) { result, _ ->
                 result?.let {
@@ -929,8 +930,15 @@ private fun KlimaPilotApp(appVersion: String) {
             }
             FilterIoBroker().load(address) { result, _ -> result?.let { filterConfig = it } }
             // Brings an energy script installed by KlimaPilot up to the version shipped with the app.
+            // Retried every 5 minutes until ioBroker answered: right after an app update the first try
+            // often went unanswered and the new script stayed out (seen 28./29.11.2026).
+            if (!scriptChecked) {
+                EnergyScriptInstaller(context).install(address, updateOnly = true) { ok, message ->
+                    if (ok) scriptChecked = true
+                    if (!ok || !message.contains("aktuell")) EventJournal.log("ioBroker", "Skript", "beim App-Start: $message")
+                }
+            }
             if (first) {
-                EnergyScriptInstaller(context).install(address, updateOnly = true) { _, _ -> }
                 // Takes over the diagnostics switch set on the other phone.
                 DiagnosticsIoBroker().load(address) { result, _ -> result?.let { AppDiagnostics.setEnabledLocal(it.enabled) } }
             }
