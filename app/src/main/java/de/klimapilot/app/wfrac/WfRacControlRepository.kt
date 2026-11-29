@@ -183,7 +183,7 @@ class WfRacControlRepository(context: Context) {
                 require(next.modelNrRaw == current.modelNrRaw && next.modelNr == current.modelNr) {
                     "Die Gerätekennung darf durch einen Steuerbefehl nicht verändert werden."
                 }
-                val echoed = client.setStat(airconId, next)
+                val echoed = client.setStat(airconId, next, current)
                 return echoed
             }
 

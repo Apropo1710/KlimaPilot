@@ -238,10 +238,11 @@ function decodeStat(base64) {
     };
 }
 
-function commandBlock(s) {
+function commandBlock(s, keepFan) {
     const b = emptyBlock();
     b[2] |= (s.power ? 3 : 2) | MODES[s.mode][0];
-    b[3] |= CMD_AIRFLOW[s.airFlow];
+    // Ohne Lüfterbits behält die Anlage ihren Lüfter – und damit ECONOMY von der Fernbedienung (Test 29.11.2026).
+    if (!keepFan) b[3] |= CMD_AIRFLOW[s.airFlow];
     const ud = CMD_WIND_UD[s.windUD]; if (ud) { b[2] |= ud[0]; b[3] |= ud[1]; }
     const lr = CMD_WIND_LR[s.windLR]; if (lr) { b[12] |= lr[0]; b[11] |= lr[1]; }
     b[4] |= Math.trunc(s.presetTemp / 0.5) + 128;
@@ -268,10 +269,10 @@ function receiveBlock(s) {
     return b;
 }
 
-function encodeStat(s) {
+function encodeStat(s, keepFan = false) {
     if (!MODES[s.mode]) throw new Error('Unbekannter Betriebsmodus der Anlage');
     if (!(s.airFlow >= 0 && s.airFlow < CMD_AIRFLOW.length)) throw new Error(`Unbekannte Lüfterstufe ${s.airFlow}`);
-    const bytes = withCrc(commandBlock(s).concat(NO_SEGMENTS)).concat(withCrc(receiveBlock(s).concat(NO_SEGMENTS)));
+    const bytes = withCrc(commandBlock(s, keepFan).concat(NO_SEGMENTS)).concat(withCrc(receiveBlock(s).concat(NO_SEGMENTS)));
     return Buffer.from(bytes).toString('base64');
 }
 
@@ -1056,7 +1057,7 @@ async function execute(unit, item) {
             const current = decodeStat(contents.airconStat);
             const next = applyAction(current, item);
             try {
-                await request(unit, 'setAirconStat', { airconId: unit.airconId, airconStat: encodeStat(next) });
+                await request(unit, 'setAirconStat', { airconId: unit.airconId, airconStat: encodeStat(next, next.airFlow === current.airFlow) });
                 ownWrite[unit.airconId] = Date.now();
                 return;
             } catch (e) {
