@@ -47,7 +47,7 @@ import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -1881,10 +1881,11 @@ private fun SystemSettingsCard(isAdmin: Boolean) {
     var ioBrokerExpanded by rememberSaveable { mutableStateOf(false) }
     var energyExpanded by rememberSaveable { mutableStateOf(false) }
     var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+    // Gleiche Farbe wie die übrigen Einstellungskacheln; die inneren Kacheln bekommen einen feinen Rand.
+    val innerFrame = Modifier.border(1.dp, Color(0xFFC3D6E8), RoundedCornerShape(18.dp))
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Panel),
-        border = BorderStroke(1.dp, PanelRaised)
+        colors = CardDefaults.cardColors(containerColor = PanelRaised)
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
@@ -1899,11 +1900,11 @@ private fun SystemSettingsCard(isAdmin: Boolean) {
             }
             if (expanded) {
                 if (isAdmin) {
-                    IoBrokerConnectionSettingsCard(expanded = ioBrokerExpanded, onExpandedChange = { ioBrokerExpanded = it })
-                    EnergyScriptSettingsCard(expanded = energyExpanded, onExpandedChange = { energyExpanded = it })
-                    DiagnosticsSettingsCard(expanded = diagnosticsExpanded, onExpandedChange = { diagnosticsExpanded = it })
+                    Box(innerFrame) { IoBrokerConnectionSettingsCard(expanded = ioBrokerExpanded, onExpandedChange = { ioBrokerExpanded = it }) }
+                    Box(innerFrame) { EnergyScriptSettingsCard(expanded = energyExpanded, onExpandedChange = { energyExpanded = it }) }
+                    Box(innerFrame) { DiagnosticsSettingsCard(expanded = diagnosticsExpanded, onExpandedChange = { diagnosticsExpanded = it }) }
                 }
-                ClimatePairingSettingsCard()
+                Box(innerFrame) { ClimatePairingSettingsCard() }
             }
         }
     }
