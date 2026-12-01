@@ -71,15 +71,34 @@ const DEVICE_ID = 'klimapilot-iobroker';
 // Verbindung zum WF-RAC-Modul
 // ---------------------------------------------------------------------------------------------
 
-function post(scheme, host, command, contents) {
-    const body = JSON.stringify({
-        apiVer: '1.0',
+// Firmware ab November 2026 (WF-RAC 010/142, WF-RAC-HTTPS 033/222, WCBN4612L 054) verlangt
+// „Account management V2“: Schreibbefehle mit apiVer 2.0 und der MAC der Anlage (= airconId) als
+// operatorId, setAirconStat zusätzlich mit opemode 0; Lesen bleibt wie bisher. Entschieden je Anlage
+// aus der Firmware, die jede Statusabfrage mitliefert – dieselbe Regel wie die Original-App und
+// KlimaPilot (AccountFormat in WfRacClient.kt). Referenz: blues-sechseck/Mitsubishi-WF-RAC-Integration,
+// docs/wf-rac-module-reference.md §2.5.
+const V2_COMMANDS = ['setAirconStat', 'updateAccountInfo', 'deleteAccountInfo'];
+const accountV2 = {}; // airconId → true, wenn die Firmware V2 verlangt
+const forcedV2 = {}; // airconId → true, wenn die Anlage die alte Form mit result 20 abgelehnt hat
+
+function firmwareIsV2(modelNrRaw, wireless, mcu) {
+    const num = v => (v === undefined || v === null || !/^\s*\d+\s*$/.test(String(v))) ? null : Number(v);
+    if (modelNrRaw === 3) { const w = num(wireless); return w !== null && w >= 40; }
+    const m = num(mcu);
+    return m !== null && ((m >= 140 && m <= 199) || (m >= 220 && m <= 299));
+}
+
+function post(scheme, host, command, contents, v2Id) {
+    const envelope = {
+        apiVer: v2Id ? '2.0' : '1.0',
         command,
         deviceId: DEVICE_ID,
-        operatorId: OPERATOR_ID,
+        operatorId: v2Id || OPERATOR_ID,
         timestamp: Math.floor(Date.now() / 1000),
-        contents,
-    });
+    };
+    if (v2Id && command === 'setAirconStat') envelope.opemode = 0;
+    envelope.contents = contents;
+    const body = JSON.stringify(envelope);
     const lib = scheme === 'HTTPS' ? https : http;
     return new Promise((resolve, reject) => {
         const req = lib.request({
@@ -96,6 +115,7 @@ function post(scheme, host, command, contents) {
                 if (json.result !== 0) {
                     const err = new Error(`Modul antwortet mit result ${json.result}`);
                     err.refused = true;
+                    err.result = json.result;
                     reject(err);
                 } else resolve(json.contents || {});
             });
@@ -109,12 +129,15 @@ function post(scheme, host, command, contents) {
 const schemes = {}; // zuletzt funktionierendes Verfahren je Anlage
 
 async function request(unit, command, contents) {
+    const v2Id = V2_COMMANDS.includes(command) && accountV2[unit.airconId] ? unit.airconId : null;
+    if (v2Id && command === 'updateAccountInfo') contents = Object.assign({}, contents, { accountId: unit.airconId });
+    if (command === 'deleteAccountInfo' && v2Id) throw new Error('deleteAccountInfo unter V2 würde das gemeinsame Konto aller Geräte löschen');
     const first = schemes[unit.airconId] || unit.scheme || 'HTTP';
     const order = first === 'HTTPS' ? ['HTTPS', 'HTTP'] : ['HTTP', 'HTTPS'];
     let lastError;
     for (const scheme of order) {
         try {
-            const result = await post(scheme, unit.host, command, contents);
+            const result = await post(scheme, unit.host, command, contents, v2Id);
             schemes[unit.airconId] = scheme;
             return result;
         } catch (e) {
@@ -141,7 +164,27 @@ async function readStat(unit) {
     if (contents.airconId && contents.airconId !== unit.airconId) {
         throw new Error(`An ${unit.host} antwortet eine andere Anlage (${contents.airconId})`);
     }
+    let modelNrRaw = null;
+    try { modelNrRaw = decodeStat(contents.airconStat).modelNrRaw; } catch (e) { /* Modell egal, wenn unlesbar */ }
+    const v2 = !!forcedV2[unit.airconId] || firmwareIsV2(modelNrRaw,
+        contents.wireless && contents.wireless.firmVer, contents.mcu && contents.mcu.firmVer);
+    if (v2 && !accountV2[unit.airconId]) eventLog(unit.name || unit.airconId, 'Firmware verlangt Account management V2 – Befehle gehen ab jetzt im neuen Format raus');
+    accountV2[unit.airconId] = v2;
     return contents;
+}
+
+/** Anmeldung am Modul im Format, das die Firmware verlangt; result 20 = alte Form abgelehnt → einmal V2. */
+async function registerAccount(unit) {
+    const contents = { accountId: OPERATOR_ID, airconId: unit.airconId, remote: 0, timezone: 'Europe/Berlin' };
+    try {
+        await request(unit, 'updateAccountInfo', contents);
+    } catch (e) {
+        if (!(e.refused && e.result === 20 && !accountV2[unit.airconId])) throw e;
+        forcedV2[unit.airconId] = true;
+        accountV2[unit.airconId] = true;
+        eventLog(unit.name || unit.airconId, 'Anmeldung in alter Form abgelehnt (result 20) – wechsle auf Account management V2');
+        await request(unit, 'updateAccountInfo', contents);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1086,7 +1129,7 @@ async function sendCommand(unit, transform, who) {
                     eventLog(unit.name || unit.airconId, `${who} wartet: Modul von einem anderen Gerät gesperrt (noch ${lockedFor} s)`);
                     await sleep((lockedFor + 1) * 1000);
                 } else {
-                    await request(unit, 'updateAccountInfo', { accountId: OPERATOR_ID, airconId: unit.airconId, remote: 0, timezone: 'Europe/Berlin' });
+                    await registerAccount(unit);
                 }
             }
         }
