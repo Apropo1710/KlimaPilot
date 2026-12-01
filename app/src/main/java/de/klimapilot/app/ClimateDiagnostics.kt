@@ -322,6 +322,20 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                     }, colors = blueSwitchColors())
                 }
                 if (status.isNotBlank()) Text(status, color = SMuted, fontSize = 11.sp)
+                // Firmware der WLAN-Module, wie sie die normale Statusabfrage liefert (keine Zusatzabfrage).
+                val firmware = remember(refresh) { ModuleFirmware.all(context) }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("Firmware der WLAN-Module", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    if (firmware.isEmpty()) Text("Noch nicht ausgelesen – erscheint nach der ersten Abfrage der Anlagen.", color = SMuted, fontSize = 12.sp)
+                    val fmt = DateTimeFormatter.ofPattern("dd.MM. HH:mm").withZone(ZoneId.systemDefault())
+                    firmware.forEach { info ->
+                        Text("${info.name}: ${info.versionText().ifBlank { "keine Angabe" }} · ${info.scheme}", color = SText, fontSize = 12.sp)
+                        Text("Stand ${fmt.format(Instant.ofEpochMilli(info.seenAt))}", color = SMuted, fontSize = 11.sp)
+                    }
+                }
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
