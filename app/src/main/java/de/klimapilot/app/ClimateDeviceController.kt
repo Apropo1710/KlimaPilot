@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 
 /** One control entry point for real WF-RAC units and isolated in-memory demo units. */
 internal class ClimateDeviceController(context: Context) {
+    private val appContext = context.applicationContext
     private val real = WfRacControlRepository(context.applicationContext)
     private val demos = ConcurrentHashMap<String, DemoAirconClient>()
     private val demoLocks = ConcurrentHashMap<String, Mutex>()
@@ -23,7 +24,9 @@ internal class ClimateDeviceController(context: Context) {
         val airconId = device.wfRacAirconId.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Für dieses Gerät ist noch kein WLAN-Modul gekoppelt.")
         ensurePaired(device, airconId)
-        return real.readStatus(airconId).status.state
+        val result = real.readStatus(airconId)
+        runCatching { ModuleFirmware.record(appContext, airconId, device.room.ifBlank { device.name }, result.module, result.scheme) }
+        return result.status.state
     }
 
     /**
