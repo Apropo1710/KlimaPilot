@@ -1186,8 +1186,18 @@ private fun ScheduleEditor(
                 }
 
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    var confirmDelete by remember { mutableStateOf(false) }
+                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text("Zeitplan löschen", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (confirmDelete) {
+                        KlimaPilotAlertDialog(
+                            onDismissRequest = { confirmDelete = false },
+                            title = { Text("Zeitplan löschen?") },
+                            text = { Text("Der Zeitplan wird gelöscht und nicht mehr ausgeführt.") },
+                            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Löschen") } },
+                            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } }
+                        )
                     }
                 }
                 Spacer(Modifier.height(40.dp))
