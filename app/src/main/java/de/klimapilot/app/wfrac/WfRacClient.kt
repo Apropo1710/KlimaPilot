@@ -41,6 +41,19 @@ class WfRacClient(
     private val mutex = Mutex()
     private var lastRequestAt = 0L
 
+    /**
+     * Units on firmware with "account management V2" (from November 2026: WF-RAC 010/142,
+     * WF-RAC-HTTPS 033/222, WCBN4612L 054) refuse writes in the old form. Decided per unit from the
+     * firmware every status read reports, as the official app does (reference:
+     * blues-sechseck/Mitsubishi-WF-RAC-Integration, docs/wf-rac-module-reference.md §2.5).
+     */
+    private val accountV2 = ConcurrentHashMap<String, Boolean>()
+    /** Units that refused registration in the old form although the rule said V1: the unit wins. */
+    private val forcedV2 = ConcurrentHashMap.newKeySet<String>()
+
+    /** Whether writes to [airconId] go out in the V2 form; false until a status read said otherwise. */
+    fun usesAccountV2(airconId: String) = accountV2[airconId] == true
+
     /** The `expires` our own last write set, per unit: a lock we hold does not keep us out. */
     private val ownLockUntil = ConcurrentHashMap<String, Long>()
 
@@ -85,12 +98,17 @@ class WfRacClient(
         throw lastError!!
     }
 
-    suspend fun request(command: String, contents: Map<String, Any>?, asOperator: String = operatorId): JSONObject {
+    /**
+     * [v2AirconId]: send this write in the V2 form – `apiVer` 2.0 and the unit's MAC (the same
+     * string as its airconId) as `operatorId`; `setAirconStat` also carries `opemode` 0 (local).
+     * Reads always stay in the old form with our own operator id.
+     */
+    suspend fun request(command: String, contents: Map<String, Any>?, asOperator: String = operatorId, v2AirconId: String? = null): JSONObject {
         val queued = System.currentTimeMillis()
-        return mutex.withLock { requestLocked(command, contents, asOperator, queued) }
+        return mutex.withLock { requestLocked(command, contents, asOperator, v2AirconId, queued) }
     }
 
-    private suspend fun requestLocked(command: String, contents: Map<String, Any>?, asOperator: String, queued: Long): JSONObject {
+    private suspend fun requestLocked(command: String, contents: Map<String, Any>?, asOperator: String, v2AirconId: String?, queued: Long): JSONObject {
         val wait = lastRequestAt + minIntervalMs - System.currentTimeMillis()
         if (wait > 0) delay(wait)
         val started = System.currentTimeMillis()
@@ -98,12 +116,13 @@ class WfRacClient(
         var error: String? = null
         return try {
             val payload = buildMap {
-                put("apiVer", "1.0")
+                put("apiVer", if (v2AirconId != null) "2.0" else "1.0")
                 put("command", command)
                 put("deviceId", deviceId)
-                put("operatorId", asOperator)
+                put("operatorId", v2AirconId ?: asOperator)
                 // The module has no clock of its own and takes this as the time.
                 put("timestamp", nowS())
+                if (v2AirconId != null && command == "setAirconStat") put("opemode", 0)
                 if (contents != null) put("contents", contents)
             }
             val body = withContext(Dispatchers.IO) { sendDiscovering(command, JsonWriter.write(payload)) }
@@ -116,7 +135,7 @@ class WfRacClient(
             throw e
         } finally {
             lastRequestAt = System.currentTimeMillis()
-            trace.add(RequestTrace.Entry(started, command, lastRequestAt - started, result, error, waitedMs = started - queued))
+            trace.add(RequestTrace.Entry(started, if (v2AirconId != null) "$command (V2)" else command, lastRequestAt - started, result, error, waitedMs = started - queued))
         }
     }
 
@@ -139,8 +158,11 @@ class WfRacClient(
             mcu = contents.optJSONObject("mcu")?.optString("firmVer")?.ifEmpty { null },
             accounts = if (contents.has("numOfAccount")) contents.optInt("numOfAccount") else null,
         )
+        val state = Codec.decode(contents.getString("airconStat"))
+        val v2 = airconId in forcedV2 || AccountFormat.isV2(state.modelNrRaw, trace.module?.wireless, trace.module?.mcu)
+        if (accountV2.put(airconId, v2) != v2 && v2) trace.note("firmware uses account management V2: writes go out as V2")
         return UnitStatus(
-            Codec.decode(contents.getString("airconStat")),
+            state,
             lockedForS = lockedForS(airconId, contents),
             accounts = if (contents.has("numOfAccount")) contents.optInt("numOfAccount") else null,
         )
@@ -161,7 +183,10 @@ class WfRacClient(
 
     override suspend fun setStat(airconId: String, state: AirconState, previous: AirconState?): AirconState {
         val keepFan = previous != null && previous.airFlow == state.airFlow
-        val contents = request("setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)))
+        val contents = request(
+            "setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)),
+            v2AirconId = airconId.takeIf { usesAccountV2(it) },
+        )
         ownLockUntil[airconId] = nowS() + WRITE_LOCK_S
         return Codec.decode(contents.getString("airconStat"))
     }
@@ -169,9 +194,22 @@ class WfRacClient(
     /** A full account table is told apart from other refusals by the unit's account count. */
     override suspend fun registerAccount(airconId: String, timezone: String) {
         try {
-            request("updateAccountInfo", mapOf("accountId" to operatorId, "airconId" to airconId, "remote" to 0, "timezone" to timezone))
+            // Under V2 every client registers the unit's own MAC (= airconId) as the account.
+            if (usesAccountV2(airconId)) {
+                request("updateAccountInfo", mapOf("accountId" to airconId, "airconId" to airconId, "remote" to 0, "timezone" to timezone), v2AirconId = airconId)
+            } else {
+                request("updateAccountInfo", mapOf("accountId" to operatorId, "airconId" to airconId, "remote" to 0, "timezone" to timezone))
+            }
         } catch (e: WfRacException) {
             if (e.code != WfRacException.UNIT_REFUSED) throw e
+            // Result 20 is how V2 firmware refuses the old form; the version rule missed this unit.
+            if (e.result == 20 && !usesAccountV2(airconId)) {
+                forcedV2 += airconId
+                accountV2[airconId] = true
+                trace.note("registration refused with result 20: switching to account management V2")
+                request("updateAccountInfo", mapOf("accountId" to airconId, "airconId" to airconId, "remote" to 0, "timezone" to timezone), v2AirconId = airconId)
+                return
+            }
             val accounts = runCatching { getStatus(airconId).accounts }.getOrNull()
             if (accounts == null || accounts >= ACCOUNT_SLOTS) {
                 throw WfRacException(
@@ -190,7 +228,9 @@ class WfRacClient(
      * does not hold: that slot is free already.
      */
     override suspend fun migrateAccount(airconId: String, legacyOperatorId: String, timezone: String) {
-        if (legacyOperatorId != operatorId) {
+        // Under V2 all clients share one account; deleting would lock out the official app and the
+        // other phones as well, and the old per-client slots no longer matter.
+        if (legacyOperatorId != operatorId && !usesAccountV2(airconId)) {
             try {
                 request("deleteAccountInfo", mapOf("accountId" to legacyOperatorId, "airconId" to airconId), asOperator = legacyOperatorId)
             } catch (e: WfRacException) {
@@ -201,3 +241,19 @@ class WfRacClient(
     }
 }
 
+/** Which account format a unit's firmware calls for – the official app's rule. */
+internal object AccountFormat {
+    private const val ZT_MODEL_NR_RAW = 3
+    private const val ZT_WIRELESS_V2_MIN = 40
+    private val MCU_V2_RANGES = listOf(140..199, 220..299)
+
+    /** Anything that is not a readable number stays V1: no reason to switch on a guess. */
+    fun isV2(modelNrRaw: Int?, wireless: String?, mcu: String?): Boolean {
+        if (modelNrRaw == ZT_MODEL_NR_RAW) {
+            val w = wireless?.trim()?.toIntOrNull() ?: return false
+            return w >= ZT_WIRELESS_V2_MIN
+        }
+        val m = mcu?.trim()?.toIntOrNull() ?: return false
+        return MCU_V2_RANGES.any { m in it }
+    }
+}
