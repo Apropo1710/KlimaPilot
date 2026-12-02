@@ -24,35 +24,72 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
 /**
- * Reihenfolge der Kacheln in den Einstellungen (seit 0.5.101), je Smartphone gespeichert.
- * Unbekannte Einträge fallen weg, neue Kacheln kommen an ihrer Standardstelle dazu.
+ * Reihenfolge verschiebbarer Kacheln einer Gruppe, je Smartphone gespeichert (seit 0.5.101,
+ * Unterkacheln seit 0.5.102). Unbekannte Einträge fallen weg, neue Kacheln kommen an ihrer Standardstelle dazu.
  */
-internal object SettingsTileOrder {
-    private const val PREFS = "klimapilot_settings_order"
-    private const val KEY = "order"
-    val DEFAULT = listOf("account", "rooms", "profiles", "font", "schedules", "filter", "notifications", "system", "update")
-
+internal class TileOrder(private val key: String, val default: List<String>) {
     fun load(context: Context): List<String> {
-        val saved = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        val saved = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null)
         return merge(saved?.split(',').orEmpty())
     }
 
     fun save(context: Context, order: List<String>) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY, merge(order).joinToString(",")).apply()
+            .putString(key, merge(order).joinToString(",")).apply()
     }
 
-    /** Gespeicherte Reihenfolge bereinigen; fehlende Kacheln hinter ihrem Vorgänger aus [DEFAULT] einfügen. */
+    /** Gespeicherte Reihenfolge bereinigen; fehlende Kacheln hinter ihrem Vorgänger aus [default] einfügen. */
     fun merge(saved: List<String>): List<String> {
-        val result = saved.filter { it in DEFAULT }.distinct().toMutableList()
-        DEFAULT.forEachIndexed { index, tile ->
+        val result = saved.filter { it in default }.distinct().toMutableList()
+        default.forEachIndexed { index, tile ->
             if (tile in result) return@forEachIndexed
-            val before = DEFAULT.take(index).lastOrNull { it in result }
+            val before = default.take(index).lastOrNull { it in result }
             result.add(if (before == null) 0 else result.indexOf(before) + 1, tile)
         }
         return result
     }
+
+    private companion object { const val PREFS = "klimapilot_settings_order" }
 }
+
+/** Hauptkacheln der Einstellungen. */
+internal val SettingsTileOrder = TileOrder("order", listOf("account", "rooms", "profiles", "font", "schedules", "filter", "notifications", "system", "update"))
+
+/** Kacheln in „Systemeinstellungen“. */
+internal val SystemTileOrder = TileOrder("system", listOf("iobroker", "script", "diagnostics", "pairing"))
+
+/** Kacheln in „Diagnose“. */
+internal val DiagnosticsTileOrder = TileOrder("diagnostics", listOf("firmware", "connections", "journal"))
+
+/**
+ * Eine verschiebbare Gruppe: Reihenfolge laden, beim Loslassen speichern. [content] zeichnet jede Kachel
+ * über [ReorderableTile].
+ */
+@Composable
+internal fun rememberTileGroup(order: TileOrder): Pair<androidx.compose.runtime.snapshots.SnapshotStateList<String>, SettingsReorderState> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val list = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(order.load(context)) } }
+    val state = androidx.compose.runtime.remember { SettingsReorderState() }
+    return list to state
+}
+
+/** Tauscht zwei Kacheln in [order]. */
+internal fun swapTiles(order: MutableList<String>, from: String, to: String) {
+    val a = order.indexOf(from); val b = order.indexOf(to)
+    if (a >= 0 && b >= 0) { order[a] = to; order[b] = from }
+}
+
+/**
+ * Kacheln liegen ineinander (Systemeinstellungen → Diagnose → Firmware). Ein langes Drücken erreicht
+ * alle darüberliegenden Kacheln gleichzeitig; die innerste meldet sich zuerst und hält die Sperre,
+ * die äußeren ignorieren diesen Zug.
+ */
+private object TileDragLock { var owner: Owner? = null }
+
+private class Owner(val depth: Int, val release: () -> Unit)
+
+/** Wie tief eine Kachel in anderen verschiebbaren Kacheln steckt; die innerste gewinnt. */
+private val LocalTileDepth = androidx.compose.runtime.compositionLocalOf { 0 }
 
 internal class SettingsReorderState {
     var dragging by mutableStateOf<String?>(null)
@@ -72,14 +109,16 @@ internal fun ReorderableTile(
     onMove: (from: String, to: String) -> Unit,
     onDone: () -> Unit,
     onPlaced: (Int) -> Unit = {},
+    gap: androidx.compose.ui.unit.Dp = 12.dp,
     content: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val gapPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val gapPx = with(LocalDensity.current) { gap.toPx() }
     val currentVisible by rememberUpdatedState(visible)
     val currentMove by rememberUpdatedState(onMove)
     val currentDone by rememberUpdatedState(onDone)
     val isDragging = state.dragging == tile
+    val depth = LocalTileDepth.current
     Box(
         Modifier.fillMaxWidth()
             .onGloballyPositioned {
@@ -97,7 +136,13 @@ internal fun ReorderableTile(
                 }
             }
             .pointerInput(tile) {
+                lateinit var me: Owner
+                me = Owner(depth) {
+                    // Eine innere Kachel hat übernommen: diesen Zug ohne Speichern beenden.
+                    if (state.dragging == tile) { state.dragging = null; state.offset = 0f }
+                }
                 fun finish() {
+                    if (TileDragLock.owner === me) TileDragLock.owner = null
                     if (state.dragging == tile) {
                         state.dragging = null
                         state.offset = 0f
@@ -106,13 +151,19 @@ internal fun ReorderableTile(
                 }
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        state.dragging = tile
-                        state.offset = 0f
+                        val current = TileDragLock.owner
+                        if (current == null || current.depth < me.depth) {
+                            current?.release?.invoke()
+                            TileDragLock.owner = me
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            state.dragging = tile
+                            state.offset = 0f
+                        }
                     },
                     onDragEnd = { finish() },
                     onDragCancel = { finish() },
                     onDrag = { change, amount ->
+                        if (TileDragLock.owner !== me) return@detectDragGesturesAfterLongPress
                         change.consume()
                         state.offset += amount.y
                         val list = currentVisible
@@ -128,5 +179,5 @@ internal fun ReorderableTile(
                     },
                 )
             }
-    ) { content() }
+    ) { androidx.compose.runtime.CompositionLocalProvider(LocalTileDepth provides depth + 1) { content() } }
 }

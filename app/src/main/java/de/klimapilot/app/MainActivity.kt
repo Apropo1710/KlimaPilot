@@ -1780,8 +1780,7 @@ private fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         // Kacheln per langem Drücken und Ziehen anordnen; Reihenfolge je Smartphone gespeichert.
-        val tileOrder = remember { mutableStateListOf<String>().apply { addAll(SettingsTileOrder.load(context)) } }
-        val reorder = remember { SettingsReorderState() }
+        val (tileOrder, reorder) = rememberTileGroup(SettingsTileOrder)
         var filterExpanded by remember { mutableStateOf(false) }
         var notificationsExpanded by remember { mutableStateOf(false) }
         val adminOnly = setOf("rooms", "profiles", "schedules")
@@ -1790,10 +1789,7 @@ private fun SettingsScreen(
             key(tile) {
                 ReorderableTile(
                     tile = tile, state = reorder, visible = visibleTiles,
-                    onMove = { from, to ->
-                        val a = tileOrder.indexOf(from); val b = tileOrder.indexOf(to)
-                        if (a >= 0 && b >= 0) { tileOrder[a] = to; tileOrder[b] = from }
-                    },
+                    onMove = { from, to -> swapTiles(tileOrder, from, to) },
                     onDone = { SettingsTileOrder.save(context, tileOrder.toList()) },
                     onPlaced = { y -> if (tile == "update") updateTileY = y },
                 ) {
@@ -1904,6 +1900,7 @@ private fun SettingsScreen(
  */
 @Composable
 private fun SystemSettingsCard(isAdmin: Boolean) {
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     var ioBrokerExpanded by rememberSaveable { mutableStateOf(false) }
     var energyExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1926,12 +1923,28 @@ private fun SystemSettingsCard(isAdmin: Boolean) {
                 Text(if (expanded) "⌃" else "⌄", color = Muted, fontSize = 20.sp)
             }
             if (expanded) {
-                if (isAdmin) {
-                    Box(innerFrame) { IoBrokerConnectionSettingsCard(expanded = ioBrokerExpanded, onExpandedChange = { ioBrokerExpanded = it }) }
-                    Box(innerFrame) { EnergyScriptSettingsCard(expanded = energyExpanded, onExpandedChange = { energyExpanded = it }) }
-                    Box(innerFrame) { DiagnosticsSettingsCard(expanded = diagnosticsExpanded, onExpandedChange = { diagnosticsExpanded = it }) }
+                // Innere Kacheln ebenfalls per langem Drücken und Ziehen verschiebbar.
+                val (systemOrder, systemReorder) = rememberTileGroup(SystemTileOrder)
+                val adminTiles = setOf("iobroker", "script", "diagnostics")
+                val visibleSystem = systemOrder.filter { isAdmin || it !in adminTiles }
+                visibleSystem.forEach { tile ->
+                    key(tile) {
+                        ReorderableTile(
+                            tile = tile, state = systemReorder, visible = visibleSystem, gap = 10.dp,
+                            onMove = { from, to -> swapTiles(systemOrder, from, to) },
+                            onDone = { SystemTileOrder.save(context, systemOrder.toList()) },
+                        ) {
+                            Box(innerFrame) {
+                                when (tile) {
+                                    "iobroker" -> IoBrokerConnectionSettingsCard(expanded = ioBrokerExpanded, onExpandedChange = { ioBrokerExpanded = it })
+                                    "script" -> EnergyScriptSettingsCard(expanded = energyExpanded, onExpandedChange = { energyExpanded = it })
+                                    "diagnostics" -> DiagnosticsSettingsCard(expanded = diagnosticsExpanded, onExpandedChange = { diagnosticsExpanded = it })
+                                    "pairing" -> ClimatePairingSettingsCard()
+                                }
+                            }
+                        }
+                    }
                 }
-                Box(innerFrame) { ClimatePairingSettingsCard() }
             }
         }
     }
