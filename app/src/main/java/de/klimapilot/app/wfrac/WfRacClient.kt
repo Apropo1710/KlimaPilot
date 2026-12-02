@@ -50,6 +50,8 @@ class WfRacClient(
     private val accountV2 = ConcurrentHashMap<String, Boolean>()
     /** Units that refused registration in the old form although the rule said V1: the unit wins. */
     private val forcedV2 = ConcurrentHashMap.newKeySet<String>()
+    /** Units this client has registered in the V2 form since start; the reference says register once per format. */
+    private val registeredV2 = ConcurrentHashMap.newKeySet<String>()
 
     /** Whether writes to [airconId] go out in the V2 form; false until a status read said otherwise. */
     fun usesAccountV2(airconId: String) = accountV2[airconId] == true
@@ -183,6 +185,12 @@ class WfRacClient(
 
     override suspend fun setStat(airconId: String, state: AirconState, previous: AirconState?): AirconState {
         val keepFan = previous != null && previous.airFlow == state.airFlow
+        // A unit that switched to V2 (firmware update) gets registered in that form before the first write,
+        // instead of waiting for a refusal – 033/222 was seen dropping such writes without an answer.
+        if (usesAccountV2(airconId) && airconId !in registeredV2) {
+            runCatching { registerAccount(airconId, java.util.TimeZone.getDefault().id) }
+                .onFailure { trace.note("V2 registration before write failed: ${it.message}") }
+        }
         val contents = request(
             "setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)),
             v2AirconId = airconId.takeIf { usesAccountV2(it) },
@@ -197,6 +205,7 @@ class WfRacClient(
             // Under V2 every client registers the unit's own MAC (= airconId) as the account.
             if (usesAccountV2(airconId)) {
                 request("updateAccountInfo", mapOf("accountId" to airconId, "airconId" to airconId, "remote" to 0, "timezone" to timezone), v2AirconId = airconId)
+                registeredV2 += airconId
             } else {
                 request("updateAccountInfo", mapOf("accountId" to operatorId, "airconId" to airconId, "remote" to 0, "timezone" to timezone))
             }
@@ -208,6 +217,7 @@ class WfRacClient(
                 accountV2[airconId] = true
                 trace.note("registration refused with result 20: switching to account management V2")
                 request("updateAccountInfo", mapOf("accountId" to airconId, "airconId" to airconId, "remote" to 0, "timezone" to timezone), v2AirconId = airconId)
+                registeredV2 += airconId
                 return
             }
             val accounts = runCatching { getStatus(airconId).accounts }.getOrNull()

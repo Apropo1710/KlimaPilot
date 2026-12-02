@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.106 – 02.12.2026
+- Neue Firmware: App und ioBroker-Skript melden sich jetzt vor dem ersten Befehl einmal im neuen Format bei der Anlage an, statt erst auf eine Ablehnung zu warten.
+- Das Skript lässt zwischen zwei Anfragen an dieselbe Anlage mindestens gut 1 Sekunde Pause. Vorher kam der Befehl direkt nach dem Auslesen – das verträgt das WLAN-Modul schlecht.
+- Anlass: Der Zeitplan um 20:00 im Schlafzimmer ist zehnmal mit „socket hang up“ abgebrochen.
+
 ## 0.5.105 – 02.12.2026
 - Horizontale Lamellen: Die gerade nicht gewählten Stellungen sind wie bei der vertikalen Lamelle blass angedeutet.
 - Diagnose: Firmware, Verbindungsprotokoll und Ereignisprotokoll sind jetzt Kacheln in derselben Farbe mit Rahmen statt weißer Kästen.
