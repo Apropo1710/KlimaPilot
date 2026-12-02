@@ -75,6 +75,7 @@ const DEVICE_ID = 'klimapilot-iobroker';
 const V2_COMMANDS = ['setAirconStat', 'updateAccountInfo', 'deleteAccountInfo'];
 const accountV2 = {}; // airconId → true, wenn die Firmware V2 verlangt
 const forcedV2 = {}; // airconId → true, wenn die Anlage die alte Form mit result 20 abgelehnt hat
+const registeredV2 = {}; // airconId → true, sobald dieses Skript sich seit dem Start in V2-Form angemeldet hat
 
 function firmwareIsV2(modelNrRaw, wireless, mcu) {
     const num = v => (v === undefined || v === null || !/^\s*\d+\s*$/.test(String(v))) ? null : Number(v);
@@ -123,7 +124,23 @@ function post(scheme, host, command, contents, v2Id) {
 
 const schemes = {}; // zuletzt funktionierendes Verfahren je Anlage
 
+// Referenz §2.6: je Anlage eine Verbindung zur Zeit und mindestens 1 s zwischen zwei Anfragen, sonst
+// bricht das Modul Verbindungen ab („socket hang up“). Lesen direkt vor dem Schreiben war bisher ohne Pause.
+const MIN_GAP_MS = 1200;
+const lastRequestAt = {};
+
 async function request(unit, command, contents) {
+    const wait = (lastRequestAt[unit.airconId] || 0) + MIN_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    try { return await requestNow(unit, command, contents); } finally { lastRequestAt[unit.airconId] = Date.now(); }
+}
+
+async function requestNow(unit, command, contents) {
+    // Unter V2 vor dem ersten Schreibbefehl einmal in V2-Form anmelden (Referenz: „register once in that
+    // format“) – 033/222 hat am 02.12. Schreibbefehle ohne Anmeldung mit „socket hang up“ abgebrochen.
+    if (command === 'setAirconStat' && accountV2[unit.airconId] && !registeredV2[unit.airconId]) {
+        try { await registerAccount(unit); } catch (e) { log(`KlimaPilot: V2-Anmeldung ${unit.airconId} fehlgeschlagen: ${e.message}`, 'warn'); }
+    }
     const v2Id = V2_COMMANDS.includes(command) && accountV2[unit.airconId] ? unit.airconId : null;
     if (v2Id && command === 'updateAccountInfo') contents = Object.assign({}, contents, { accountId: unit.airconId });
     if (command === 'deleteAccountInfo' && v2Id) throw new Error('deleteAccountInfo unter V2 würde das gemeinsame Konto aller Geräte löschen');
@@ -173,12 +190,14 @@ async function registerAccount(unit) {
     const contents = { accountId: OPERATOR_ID, airconId: unit.airconId, remote: 0, timezone: 'Europe/Berlin' };
     try {
         await request(unit, 'updateAccountInfo', contents);
+        if (accountV2[unit.airconId]) registeredV2[unit.airconId] = true;
     } catch (e) {
         if (!(e.refused && e.result === 20 && !accountV2[unit.airconId])) throw e;
         forcedV2[unit.airconId] = true;
         accountV2[unit.airconId] = true;
         eventLog(unit.name || unit.airconId, 'Anmeldung in alter Form abgelehnt (result 20) – wechsle auf Account management V2');
         await request(unit, 'updateAccountInfo', contents);
+        registeredV2[unit.airconId] = true;
     }
 }
 
