@@ -1743,11 +1743,13 @@ private fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val settingsScroll = rememberScrollState()
+    // Lage der Update-Kachel im Scrollbereich – sie steht nach dem Umsortieren nicht mehr zwingend unten.
+    var updateTileY by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(focusUpdate) {
         if (!focusUpdate) return@LaunchedEffect
         // The update card sits at the end of the settings; wait for the layout, then scroll down.
         delay(250)
-        settingsScroll.animateScrollTo(settingsScroll.maxValue)
+        settingsScroll.animateScrollTo(updateTileY?.coerceAtMost(settingsScroll.maxValue) ?: settingsScroll.maxValue)
         onFocusUpdateDone()
     }
     var accountExpanded by remember { mutableStateOf(false) }
@@ -1775,92 +1777,117 @@ private fun SettingsScreen(
                 .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { accountExpanded = !accountExpanded }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Benutzerkonto", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${account.displayName} · ${if (isAdmin) "Administrator" else "Benutzer"}", color = Muted, fontSize = 11.sp)
-                    }
-                    Text(if (accountExpanded) "⌃" else "⌄", color = Muted, fontSize = 20.sp)
-                }
-                if (accountExpanded) {
-                    OutlinedButton(onClick = onAccountSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Benutzerkonto und Benutzerwechsel", fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-        if (isAdmin) {
-            Button(
-                onClick = onManageRoomsDevices,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Icon(Icons.Default.Tune, contentDescription = null)
-                Spacer(Modifier.width(9.dp))
-                Text("Räume & Geräte verwalten", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (isAdmin) {
-            Button(onClick = onManageProfiles, modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                Icon(Icons.Default.Tune, contentDescription = null)
-                Spacer(Modifier.width(9.dp))
-                Text("Klimaprofile verwalten", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { fontSizeExpanded = !fontSizeExpanded }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Schriftgröße", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("Aktuell: ${(fontScale * 100).toInt()}%", color = Muted, fontSize = 11.sp)
-                    }
-                    Text(if (fontSizeExpanded) "⌃" else "⌄", color = Muted, fontSize = 20.sp)
-                }
-                if (fontSizeExpanded) {
-                    Text("Wird lokal in deinem Benutzerkonto auf diesem Gerät gespeichert.", color = Muted, fontSize = 12.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf(0.85f to "Klein", 1.0f to "Normal", 1.15f to "Groß", 1.30f to "Sehr groß", 1.50f to "Max.").forEach { (scale, label) ->
-                            val selected = kotlin.math.abs(fontScale - scale) < 0.01f
-                            Column(
-                                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable { onFontScale(scale) }
-                                    .padding(vertical = 8.dp, horizontal = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextMain, textAlign = TextAlign.Center)
-                                Text("${(scale * 100).toInt()}%", fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextMain)
+        // Kacheln per langem Drücken und Ziehen anordnen; Reihenfolge je Smartphone gespeichert.
+        val tileOrder = remember { mutableStateListOf<String>().apply { addAll(SettingsTileOrder.load(context)) } }
+        val reorder = remember { SettingsReorderState() }
+        var filterExpanded by remember { mutableStateOf(false) }
+        var notificationsExpanded by remember { mutableStateOf(false) }
+        val adminOnly = setOf("rooms", "profiles", "schedules")
+        val visibleTiles = tileOrder.filter { isAdmin || it !in adminOnly }
+        visibleTiles.forEach { tile ->
+            key(tile) {
+                ReorderableTile(
+                    tile = tile, state = reorder, visible = visibleTiles,
+                    onMove = { from, to ->
+                        val a = tileOrder.indexOf(from); val b = tileOrder.indexOf(to)
+                        if (a >= 0 && b >= 0) { tileOrder[a] = to; tileOrder[b] = from }
+                    },
+                    onDone = { SettingsTileOrder.save(context, tileOrder.toList()) },
+                    onPlaced = { y -> if (tile == "update") updateTileY = y },
+                ) {
+                    when (tile) {
+                        "account" -> {
+                            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth().clickable { accountExpanded = !accountExpanded }, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Benutzerkonto", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("${account.displayName} · ${if (isAdmin) "Administrator" else "Benutzer"}", color = Muted, fontSize = 11.sp)
+                                        }
+                                        Text(if (accountExpanded) "⌃" else "⌄", color = Muted, fontSize = 20.sp)
+                                    }
+                                    if (accountExpanded) {
+                                        OutlinedButton(onClick = onAccountSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(7.dp))
+                                            Text("Benutzerkonto und Benutzerwechsel", fontSize = 13.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
+                        "rooms" -> {
+                        Button(
+                            onClick = onManageRoomsDevices,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null)
+                            Spacer(Modifier.width(9.dp))
+                            Text("Räume & Geräte verwalten", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        }
+                        "profiles" -> {
+                        Button(onClick = onManageProfiles, modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
+                            Icon(Icons.Default.Tune, contentDescription = null)
+                            Spacer(Modifier.width(9.dp))
+                            Text("Klimaprofile verwalten", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        }
+                        "font" -> {
+                            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth().clickable { fontSizeExpanded = !fontSizeExpanded }, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Schriftgröße", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("Aktuell: ${(fontScale * 100).toInt()}%", color = Muted, fontSize = 11.sp)
+                                        }
+                                        Text(if (fontSizeExpanded) "⌃" else "⌄", color = Muted, fontSize = 20.sp)
+                                    }
+                                    if (fontSizeExpanded) {
+                                        Text("Wird lokal in deinem Benutzerkonto auf diesem Gerät gespeichert.", color = Muted, fontSize = 12.sp)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            listOf(0.85f to "Klein", 1.0f to "Normal", 1.15f to "Groß", 1.30f to "Sehr groß", 1.50f to "Max.").forEach { (scale, label) ->
+                                                val selected = kotlin.math.abs(fontScale - scale) < 0.01f
+                                                Column(
+                                                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                                        .clickable { onFontScale(scale) }
+                                                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Text(label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextMain, textAlign = TextAlign.Center)
+                                                    Text("${(scale * 100).toInt()}%", fontSize = 11.sp,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextMain)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "schedules" -> {
+                        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ScheduleSettingsContent()
+                            }
+                        }
+                        }
+                        // For every account: each phone decides on its own notifications; filter state is shared.
+                        "filter" -> FilterSettingsCard(energyUnits, expanded = filterExpanded, onExpandedChange = { filterExpanded = it }, onChanged = onFilterChanged)
+                        "notifications" -> NotificationSettingsCard(expanded = notificationsExpanded, onExpandedChange = { notificationsExpanded = it })
+                        "system" -> SystemSettingsCard(isAdmin)
+                        "update" -> GithubUpdateCard(appVersion)
                     }
                 }
             }
         }
-        if (isAdmin) {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ScheduleSettingsContent()
-                }
-            }
-        }
-        // For every account: each phone decides on its own notifications; filter state is shared.
-        var filterExpanded by remember { mutableStateOf(false) }
-        FilterSettingsCard(energyUnits, expanded = filterExpanded, onExpandedChange = { filterExpanded = it }, onChanged = onFilterChanged)
-        var notificationsExpanded by remember { mutableStateOf(false) }
-        NotificationSettingsCard(expanded = notificationsExpanded, onExpandedChange = { notificationsExpanded = it })
-        SystemSettingsCard(isAdmin)
-        GithubUpdateCard(appVersion)
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(16.dp)) {
             Text("Zurück zur Klimaübersicht", fontSize = 13.sp)
         }
