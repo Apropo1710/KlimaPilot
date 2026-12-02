@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -272,6 +273,7 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
     var refresh by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(false) }
     var journalOpen by remember { mutableStateOf(false) }
+    var connectionsOpen by remember { mutableStateOf(false) }
     var showJournalInfo by remember { mutableStateOf(false) }
     // The phone's own entries are not Compose state; this counter makes the list re-read them.
     var localVersion by remember { mutableIntStateOf(0) }
@@ -322,116 +324,147 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                     }, colors = blueSwitchColors())
                 }
                 if (status.isNotBlank()) Text(status, color = SMuted, fontSize = 11.sp)
-                // Firmware der WLAN-Module, wie sie die normale Statusabfrage liefert (keine Zusatzabfrage).
-                val firmware = remember(refresh) { ModuleFirmware.all(context) }
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    var firmwareExpanded by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().clickable { firmwareExpanded = !firmwareExpanded }, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Firmware der WLAN-Module", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            if (!firmwareExpanded) {
-                                // Kurzform „WLAN/Gerät“ wie in der Original-App, z. B. „Büro 033/222“.
-                                val short = firmware.joinToString(" · ") { "${it.name} ${listOfNotNull(it.wireless, it.mcu).joinToString("/")}".trim() }
-                                Text(short.ifBlank { "Noch nicht ausgelesen" }, color = SMuted, fontSize = 11.sp)
+                // Unterkacheln per langem Drücken und Ziehen verschiebbar; neue Bereiche zugeklappt.
+                val (diagOrder, diagReorder) = rememberTileGroup(DiagnosticsTileOrder)
+                diagOrder.toList().forEach { tile ->
+                    key(tile) {
+                        ReorderableTile(
+                            tile = tile, state = diagReorder, visible = diagOrder.toList(), gap = 6.dp,
+                            onMove = { from, to -> swapTiles(diagOrder, from, to) },
+                            onDone = { DiagnosticsTileOrder.save(context, diagOrder.toList()) },
+                        ) {
+                            when (tile) {
+                                "firmware" -> Column {
+                                    // Firmware der WLAN-Module, wie sie die normale Statusabfrage liefert (keine Zusatzabfrage).
+                                    val firmware = remember(refresh) { ModuleFirmware.all(context) }
+                                    Column(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        var firmwareExpanded by remember { mutableStateOf(false) }
+                                        Row(Modifier.fillMaxWidth().clickable { firmwareExpanded = !firmwareExpanded }, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Firmware der WLAN-Module", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                if (!firmwareExpanded) {
+                                                    // Kurzform „WLAN/Gerät“ wie in der Original-App, z. B. „Büro 033/222“.
+                                                    val short = firmware.joinToString(" · ") { "${it.name} ${listOfNotNull(it.wireless, it.mcu).joinToString("/")}".trim() }
+                                                    Text(short.ifBlank { "Noch nicht ausgelesen" }, color = SMuted, fontSize = 11.sp)
+                                                }
+                                            }
+                                            Text(if (firmwareExpanded) "⌃" else "⌄", color = SMuted, fontSize = 18.sp)
+                                        }
+                                        if (firmwareExpanded && firmware.isEmpty()) Text("Noch nicht ausgelesen – erscheint nach der ersten Abfrage der Anlagen.", color = SMuted, fontSize = 12.sp)
+                                        val fmt = DateTimeFormatter.ofPattern("dd.MM. HH:mm").withZone(ZoneId.systemDefault())
+                                        if (firmwareExpanded) firmware.forEach { info ->
+                                            Text("${info.name}: ${info.versionText().ifBlank { "keine Angabe" }} · ${info.scheme}", color = SText, fontSize = 12.sp)
+                                            Text("Stand ${fmt.format(Instant.ofEpochMilli(info.seenAt))}", color = SMuted, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                "connections" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(Modifier.fillMaxWidth().clickable { connectionsOpen = !connectionsOpen }, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Verbindungsprotokoll", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text("${entries.size} Einträge", color = SMuted, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                                            Text(if (connectionsOpen) "⌃" else "⌄", color = SMuted, fontSize = 18.sp)
+                                        }
+                                        if (connectionsOpen) {
+                                            if (entries.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
+                                            entries.take(60).forEach { entry ->
+                                                Text(entry.line(), color = if (entry.event == "nicht erreichbar") Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
+                                            }
+                                            if (entries.size > 60) Text("… ${entries.size - 60} ältere Einträge (beim Kopieren enthalten)", color = SMuted, fontSize = 11.sp)
+                                        }
+                                    }
+                                    if (connectionsOpen) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { refresh++ }, modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                            ) { Text("Aktualisieren", fontSize = 12.sp) }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val text = entries.joinToString("\n") { it.line() }.ifBlank { "Keine Einträge." }
+                                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                                        .setPrimaryClip(ClipData.newPlainText("KlimaPilot Diagnose", text))
+                                                    status = "Protokoll kopiert – du kannst es jetzt einfügen und mir schicken."
+                                                },
+                                                modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                            ) { Text("Kopieren", fontSize = 12.sp) }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    AppDiagnostics.clearLocal()
+                                                    remote = emptyList()
+                                                    localVersion++
+                                                    status = "Protokoll geleert."
+                                                    io.clear(address) { result, error ->
+                                                        remote = result?.entries ?: remote
+                                                        localVersion++
+                                                        status = error ?: "Protokoll geleert."
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                            ) { Text("Leeren", fontSize = 12.sp) }
+                                        }
+                                    }
+                                }
+                                "journal" -> Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        // Event journal of this phone (always on, 48 h): commands with trigger, outside changes, sync.
+                                        val journal = remember(journalVersion, expanded, scriptEvents) { (EventJournal.entries() + scriptEvents).sortedByDescending { it.at } }
+                                        // Collapsed by default; open, the list is limited to about half the screen and scrolls inside.
+                                        Row(Modifier.fillMaxWidth().padding(top = 6.dp).clickable { journalOpen = !journalOpen }, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Ereignisprotokoll (48 h)", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { showJournalInfo = true }, contentAlignment = Alignment.Center) {
+                                                Text("ⓘ", color = SMuted, fontSize = 15.sp)
+                                            }
+                                            Text("${journal.size} Einträge", color = SMuted, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                                            Text(if (journalOpen) "⌃" else "⌄", color = SMuted, fontSize = 20.sp)
+                                        }
+                                        if (journalOpen) {
+                                            val maxListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.5f).dp
+                                            Column(
+                                                Modifier.fillMaxWidth().heightIn(max = maxListHeight).clip(RoundedCornerShape(12.dp)).background(Color.White)
+                                                    .verticalScroll(rememberScrollState()).padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (journal.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
+                                                journal.forEach { entry ->
+                                                    Text(entry.line(), color = if (entry.text.contains("fehlgeschlagen")) Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
+                                                }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(
+                                                    onClick = { journalVersion++; refresh++ }, modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                                ) { Text("Aktualisieren", fontSize = 12.sp) }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        val text = journal.joinToString("\n") { it.line() }.ifBlank { "Keine Einträge." }
+                                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                                            .setPrimaryClip(ClipData.newPlainText("KlimaPilot Ereignisprotokoll", text))
+                                                        status = "Ereignisprotokoll kopiert – du kannst es jetzt einfügen und mir schicken."
+                                                    },
+                                                    modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                                ) { Text("Kopieren", fontSize = 12.sp) }
+                                                OutlinedButton(
+                                                    onClick = { EventJournal.clear(); journalVersion++ },
+                                                    modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
+                                                ) { Text("Leeren", fontSize = 12.sp) }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Text(if (firmwareExpanded) "⌃" else "⌄", color = SMuted, fontSize = 18.sp)
                     }
-                    if (firmwareExpanded && firmware.isEmpty()) Text("Noch nicht ausgelesen – erscheint nach der ersten Abfrage der Anlagen.", color = SMuted, fontSize = 12.sp)
-                    val fmt = DateTimeFormatter.ofPattern("dd.MM. HH:mm").withZone(ZoneId.systemDefault())
-                    if (firmwareExpanded) firmware.forEach { info ->
-                        Text("${info.name}: ${info.versionText().ifBlank { "keine Angabe" }} · ${info.scheme}", color = SText, fontSize = 12.sp)
-                        Text("Stand ${fmt.format(Instant.ofEpochMilli(info.seenAt))}", color = SMuted, fontSize = 11.sp)
-                    }
-                }
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (entries.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
-                    entries.take(60).forEach { entry ->
-                        Text(entry.line(), color = if (entry.event == "nicht erreichbar") Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
-                    }
-                    if (entries.size > 60) Text("… ${entries.size - 60} ältere Einträge (beim Kopieren enthalten)", color = SMuted, fontSize = 11.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { refresh++ }, modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("Aktualisieren", fontSize = 12.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            val text = entries.joinToString("\n") { it.line() }.ifBlank { "Keine Einträge." }
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                .setPrimaryClip(ClipData.newPlainText("KlimaPilot Diagnose", text))
-                            status = "Protokoll kopiert – du kannst es jetzt einfügen und mir schicken."
-                        },
-                        modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("Kopieren", fontSize = 12.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            AppDiagnostics.clearLocal()
-                            remote = emptyList()
-                            localVersion++
-                            status = "Protokoll geleert."
-                            io.clear(address) { result, error ->
-                                remote = result?.entries ?: remote
-                                localVersion++
-                                status = error ?: "Protokoll geleert."
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("Leeren", fontSize = 12.sp) }
                 }
                 OutlinedButton(
                     onClick = { showProbeConfirm = true }, enabled = !probeRunning,
                     modifier = Modifier.fillMaxWidth().height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
                 ) { Text(if (probeRunning) "Betriebsdaten werden geprüft …" else "Betriebsdaten der Anlagen prüfen", fontSize = 12.sp) }
 
-                // Event journal of this phone (always on, 48 h): commands with trigger, outside changes, sync.
-                val journal = remember(journalVersion, expanded, scriptEvents) { (EventJournal.entries() + scriptEvents).sortedByDescending { it.at } }
-                // Collapsed by default; open, the list is limited to about half the screen and scrolls inside.
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clickable { journalOpen = !journalOpen }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ereignisprotokoll (48 h)", color = SText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { showJournalInfo = true }, contentAlignment = Alignment.Center) {
-                        Text("ⓘ", color = SMuted, fontSize = 15.sp)
-                    }
-                    Text("${journal.size} Einträge", color = SMuted, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                    Text(if (journalOpen) "⌃" else "⌄", color = SMuted, fontSize = 20.sp)
-                }
-                if (journalOpen) {
-                    val maxListHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.5f).dp
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(max = maxListHeight).clip(RoundedCornerShape(12.dp)).background(Color.White)
-                            .verticalScroll(rememberScrollState()).padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (journal.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
-                        journal.forEach { entry ->
-                            Text(entry.line(), color = if (entry.text.contains("fehlgeschlagen")) Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { journalVersion++; refresh++ }, modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) { Text("Aktualisieren", fontSize = 12.sp) }
-                        OutlinedButton(
-                            onClick = {
-                                val text = journal.joinToString("\n") { it.line() }.ifBlank { "Keine Einträge." }
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                    .setPrimaryClip(ClipData.newPlainText("KlimaPilot Ereignisprotokoll", text))
-                                status = "Ereignisprotokoll kopiert – du kannst es jetzt einfügen und mir schicken."
-                            },
-                            modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) { Text("Kopieren", fontSize = 12.sp) }
-                        OutlinedButton(
-                            onClick = { EventJournal.clear(); journalVersion++ },
-                            modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) { Text("Leeren", fontSize = 12.sp) }
-                    }
-                }
             }
         }
     }
