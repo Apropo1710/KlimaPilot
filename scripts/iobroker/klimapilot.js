@@ -481,6 +481,9 @@ const ownWrite = {};  // airconId → Zeitpunkt, zu dem das Skript zuletzt gesch
 /** Hängt einen Eintrag an; Schreibvorgänge laufen nacheinander, damit keiner verloren geht. */
 function eventLog(subject, text) {
     eventsQueue = eventsQueue.then(async () => {
+        // Abschaltbar in KlimaPilot (Diagnose → Ereignisprotokoll), gespeichert in der Diagnose-Konfiguration.
+        const diag = existsObject(DIAG_CONFIG_ID) ? (await readJson(DIAG_CONFIG_ID) || {}) : {};
+        if (diag.events === false) return;
         await ensureJsonState(EVENTS_ID, 'KlimaPilot – Ereignisprotokoll des Skripts (48 h)', { entries: [] });
         const data = await readJson(EVENTS_ID) || {};
         const oldest = Date.now() - EVENTS_KEEP_MS;

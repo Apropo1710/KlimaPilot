@@ -53,7 +53,7 @@ internal class TileOrder(private val key: String, val default: List<String>) {
 }
 
 /** Hauptkacheln der Einstellungen. */
-internal val SettingsTileOrder = TileOrder("order", listOf("account", "rooms", "profiles", "font", "schedules", "filter", "notifications", "system", "update"))
+internal val SettingsTileOrder = TileOrder("order", listOf("account", "rooms", "profiles", "font", "schedules", "filter", "notifications", "system", "update", "changelog"))
 
 /** Kacheln in „Systemeinstellungen“. */
 internal val SystemTileOrder = TileOrder("system", listOf("iobroker", "script", "diagnostics", "pairing"))

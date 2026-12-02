@@ -234,10 +234,10 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 ### `diagnostics.config` – Diagnose an/aus (lesen und schreiben)
 
 ```json
-{ "enabled": true, "updatedAt": 1795251000000 }
+{ "enabled": true, "events": true, "updatedAt": 1795251000000 }
 ```
 
-Ist die Diagnose an, wertet das Skript bei jeder 5-min-Abfrage die Erreichbarkeit aller Anlagen aus `energy.config` aus (seit 0.5.78; vorher eigene Minutenabfrage). Die App übernimmt den Schalter beim Start.
+`events` (seit 0.5.105, fehlt = `true`): Ereignisprotokoll an/aus – ist es `false`, schreibt das Skript nichts mehr nach `events.log` und die Smartphones nichts mehr in ihr eigenes Ereignisprotokoll. Ist die Diagnose an, wertet das Skript bei jeder 5-min-Abfrage die Erreichbarkeit aller Anlagen aus `energy.config` aus (seit 0.5.78; vorher eigene Minutenabfrage). Die App übernimmt den Schalter beim Start.
 
 ### `diagnostics.log` – Diagnoseprotokoll (lesen; leeren erlaubt)
 

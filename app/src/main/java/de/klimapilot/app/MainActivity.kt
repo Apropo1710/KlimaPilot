@@ -1822,6 +1822,7 @@ private fun SettingsScreen(
                         "notifications" -> NotificationSettingsCard(expanded = notificationsExpanded, onExpandedChange = { notificationsExpanded = it })
                         "system" -> SystemSettingsCard(isAdmin)
                         "update" -> GithubUpdateCard(appVersion)
+                        "changelog" -> ChangelogCard()
                     }
                 }
             }

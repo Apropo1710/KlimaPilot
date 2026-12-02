@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 234
-        versionName = "0.5.104"
+        versionCode = 235
+        versionName = "0.5.105"
     }
 
     signingConfigs {
@@ -67,6 +67,21 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Jede Version braucht einen verständlichen Eintrag in assets/changelog.md (wird in den Einstellungen angezeigt).
+val changelogFile = file("src/main/assets/changelog.md")
+val changelogVersion = android.defaultConfig.versionName ?: error("versionName fehlt")
+val checkChangelog by tasks.registering {
+    inputs.file(changelogFile)
+    inputs.property("version", changelogVersion)
+    doLast {
+        val heading = Regex("^## " + Regex.escape(changelogVersion) + "( |$)", RegexOption.MULTILINE)
+        if (!heading.containsMatchIn(changelogFile.readText())) {
+            throw GradleException("Kein Changelog-Eintrag für Version " + changelogVersion + " in app/src/main/assets/changelog.md")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkChangelog) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
