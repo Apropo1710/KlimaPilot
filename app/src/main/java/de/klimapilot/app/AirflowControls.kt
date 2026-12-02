@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +44,8 @@ import kotlin.math.sin
  */
 
 private val IconOn = Color(0xFF1565C0)
-private val IconOff = Color(0xFFC6D5E4)
+private val IconOff = Color(0xFFDCE6F0)
+private val IconAuto = Color(0xFF9DB8D6)
 private val IconBody = Color(0xFF5B7A99)
 private val StepMuted = Color(0xFF63748A)
 private val StepText = Color(0xFF172334)
@@ -56,10 +58,10 @@ internal fun FanLevelIcon(level: Int, modifier: Modifier = Modifier) {
         val gap = size.width * 0.06f
         val w = (size.width - gap * (bars - 1)) / bars
         for (i in 0 until bars) {
-            val h = size.height * (0.3f + 0.7f * (i + 1) / bars)
+            val h = size.height * (0.25f + 0.75f * (i + 1) / bars)
             val on = level in 1..4 && i < level
             drawRoundRect(
-                color = if (on) IconOn else IconOff,
+                color = if (on) IconOn else if (level == 0) IconAuto else IconOff,
                 topLeft = Offset(i * (w + gap), size.height - h),
                 size = Size(w, h),
                 cornerRadius = CornerRadius(3.dp.toPx()),
@@ -69,38 +71,50 @@ internal fun FanLevelIcon(level: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Vertikale Lamelle: 0 Auto (Schwenken), 1 ganz oben … 4 ganz unten – Gerät von der Seite mit Luftstrahl. */
+/** Bezeichnungen wie in der Original-App bzw. Home Assistant; überall in KlimaPilot dieselben. */
+internal object AirflowLabels {
+    val FAN = listOf("Auto", "Leise", "Niedrig", "Mittel", "Hoch")
+    val VERTICAL = listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten")
+    // Zwei Lamellen, links und rechts: Stellung 1–7 = (linke, rechte) Lamelle.
+    val HORIZONTAL = listOf("Auto", "Links-Links", "Links-Mitte", "Mitte-Mitte", "Mitte-Rechts", "Rechts-Rechts", "Links-Rechts", "Rechts-Links")
+}
+
+/** Vertikale Lamelle: 0 Auto (Schwenken), 1 ganz oben … 4 ganz unten – Lamelle von der Seite, alle Stellungen angedeutet. */
 @Composable
 internal fun VerticalVaneIcon(position: Int, modifier: Modifier = Modifier) {
     Canvas(modifier.size(width = 46.dp, height = 30.dp)) {
-        // Innengerät als flacher Kasten oben links, Luft tritt unten rechts aus.
-        drawRoundRect(IconBody, Offset(0f, 0f), Size(size.width * 0.42f, size.height * 0.28f), CornerRadius(3.dp.toPx()))
-        val origin = Offset(size.width * 0.36f, size.height * 0.28f)
-        val length = size.width * 0.6f
-        // Winkel unter der Waagerechten: oben flach, unten steil.
-        val angles = listOf(12f, 30f, 48f, 66f)
-        if (position in 1..4) {
-            drawJet(origin, angles[position - 1], length, IconOn, 3.5f)
-        } else {
-            angles.forEach { drawJet(origin, it, length, IconOff, 2.5f) }
-            drawAutoBadge()
+        // Gehäusekante oben links, Drehpunkt der Lamelle darunter.
+        drawLine(IconBody, Offset(0f, size.height * 0.08f), Offset(size.width * 0.34f, size.height * 0.08f), 4.dp.toPx(), StrokeCap.Round)
+        val pivot = Offset(size.width * 0.3f, size.height * 0.18f)
+        val length = size.width * 0.62f
+        val angles = listOf(8f, 26f, 44f, 62f)
+        angles.forEachIndexed { i, angle ->
+            val active = position == i + 1
+            if (!active) drawJet(pivot, angle, length, if (position == 0) IconAuto else IconOff, 4f)
         }
+        if (position in 1..4) drawJet(pivot, angles[position - 1], length, IconOn, 5f)
+        if (position == 0) drawAutoBadge()
     }
 }
 
-/** Horizontale Lamelle: 0 Auto, 1 links außen … 7 rechts außen – Gerät von vorn mit Luftstrahl. */
+/**
+ * Horizontale Lamellen: 0 Auto, 1–7 Stellung der linken und rechten Lamelle (Links-Links … Rechts-Links) –
+ * Gerät von vorn mit zwei Lamellen, wie an der Anlage und auf der Fernbedienung.
+ */
 @Composable
 internal fun HorizontalVaneIcon(position: Int, modifier: Modifier = Modifier) {
     Canvas(modifier.size(width = 46.dp, height = 30.dp)) {
-        drawRoundRect(IconBody, Offset(size.width * 0.2f, 0f), Size(size.width * 0.6f, size.height * 0.24f), CornerRadius(3.dp.toPx()))
-        val origin = Offset(size.width / 2f, size.height * 0.24f)
-        val length = size.height * 0.72f
-        // Abweichung von senkrecht nach unten; negativ = nach links.
-        val angles = listOf(-60f, -40f, -20f, 0f, 20f, 40f, 60f)
+        drawLine(IconBody, Offset(size.width * 0.08f, size.height * 0.08f), Offset(size.width * 0.92f, size.height * 0.08f), 4.dp.toPx(), StrokeCap.Round)
+        // Richtung je Lamelle: L, M, R als Abweichung von senkrecht (negativ = nach links).
+        val dir = mapOf('L' to -30f, 'M' to 0f, 'R' to 30f)
+        val pairs = listOf("LL", "LM", "MM", "MR", "RR", "LR", "RL")
+        val length = size.height * 0.62f
+        val pivots = listOf(Offset(size.width * 0.28f, size.height * 0.2f), Offset(size.width * 0.72f, size.height * 0.2f))
         if (position in 1..7) {
-            drawJet(origin, 90f - angles[position - 1], length, IconOn, 3.5f)
+            val pair = pairs[position - 1]
+            pivots.forEachIndexed { i, p -> drawJet(p, 90f - dir.getValue(pair[i]), length, IconOn, 5f) }
         } else {
-            listOf(-50f, -25f, 0f, 25f, 50f).forEach { drawJet(origin, 90f - it, length, IconOff, 2.5f) }
+            pivots.forEach { p -> listOf(-30f, 0f, 30f).forEach { d -> drawJet(p, 90f - d, length, IconAuto, 3f) } }
             drawAutoBadge()
         }
     }
@@ -169,6 +183,19 @@ internal fun StepperControl(
             }
             Arrow("›", enabled) { step(1) }
         }
+    }
+}
+
+/** ‹ Bildchen + Bezeichnung › ohne Überschrift und ohne Verzögerung – für Profil- und Zeitplan-Editor. */
+@Composable
+internal fun IconStepper(labels: List<String>, selected: Int, modifier: Modifier = Modifier, icon: @Composable (Int) -> Unit, onSelect: (Int) -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Arrow("‹", true) { onSelect((selected - 1 + labels.size) % labels.size) }
+        Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { icon(selected) }
+            Text(labels.getOrElse(selected) { "—" }, color = StepText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        Arrow("›", true) { onSelect((selected + 1) % labels.size) }
     }
 }
 

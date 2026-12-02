@@ -82,8 +82,8 @@ internal object EventJournal {
         if (before.mode != after.mode) parts += "Modus ${modeName(before)} → ${modeName(after)}"
         if (before.presetTemp != after.presetTemp) parts += "Soll ${temp(before.presetTemp)} → ${temp(after.presetTemp)} °C"
         if (before.airFlow != after.airFlow) parts += "Lüfter ${fan(before.airFlow)} → ${fan(after.airFlow)}"
-        if (before.windUD != after.windUD) parts += "Lamelle oben/unten ${before.windUD} → ${after.windUD}"
-        if (before.windLR != after.windLR) parts += "Lamelle links/rechts ${before.windLR} → ${after.windLR}"
+        if (before.windUD != after.windUD) parts += "Vertikal ${AirflowLabels.VERTICAL.getOrElse(before.windUD) { "?" }} → ${AirflowLabels.VERTICAL.getOrElse(after.windUD) { "?" }}"
+        if (before.windLR != after.windLR) parts += "Horizontal ${AirflowLabels.HORIZONTAL.getOrElse(before.windLR) { "?" }} → ${AirflowLabels.HORIZONTAL.getOrElse(after.windLR) { "?" }}"
         if (before.entrust != after.entrust) parts += "3D-Auto ${if (after.entrust) "an" else "aus"}"
         return parts.joinToString(", ")
     }

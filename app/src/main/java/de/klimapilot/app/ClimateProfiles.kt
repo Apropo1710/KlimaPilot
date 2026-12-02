@@ -57,9 +57,9 @@ internal data class ClimateProfile(
             else -> it
         }) }
         targetTemp?.let { add("${it.toString().replace('.', ',')} °C") }
-        fanSpeed?.let { add("Lüfter: " + listOf("Auto", "Leise", "Stufe 1", "Stufe 2", "Stufe 3").getOrElse(it) { "?" }) }
-        verticalSwing?.let { add("Vertikal: " + listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten").getOrElse(it) { "?" }) }
-        horizontalSwing?.let { add("Horizontal: " + listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen").getOrElse(it) { "?" }) }
+        fanSpeed?.let { add("Lüfter: " + AirflowLabels.FAN.getOrElse(it) { "?" }) }
+        verticalSwing?.let { add("Vertikal: " + AirflowLabels.VERTICAL.getOrElse(it) { "?" }) }
+        horizontalSwing?.let { add("Horizontal: " + AirflowLabels.HORIZONTAL.getOrElse(it) { "?" }) }
         threeDAuto?.let { add(if (it) "3D Auto ein" else "3D Auto aus") }
     }.joinToString(" · ")
 }
@@ -809,8 +809,8 @@ private fun ManagerProfileRow(profile: ClimateProfile, onEdit: () -> Unit, onDel
         profile.fanSpeed?.let { add("Lüfter " + ScheduleMath.fanLabels.getOrElse(it) { "?" }) }
     }.joinToString(" · ").ifBlank { "Ändert nur die Luftführung" }
     val air = buildList {
-        profile.verticalSwing?.let { add("↕ " + listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten").getOrElse(it) { "?" }) }
-        profile.horizontalSwing?.let { add("↔ " + listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen").getOrElse(it) { "?" }) }
+        profile.verticalSwing?.let { add("↕ " + AirflowLabels.VERTICAL.getOrElse(it) { "?" }) }
+        profile.horizontalSwing?.let { add("↔ " + AirflowLabels.HORIZONTAL.getOrElse(it) { "?" }) }
         profile.threeDAuto?.let { add(if (it) "3D-Auto" else "3D aus") }
     }.joinToString("   ")
     val tint = when (profile.mode) {

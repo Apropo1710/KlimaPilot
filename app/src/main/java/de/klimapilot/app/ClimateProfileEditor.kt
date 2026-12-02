@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -223,17 +222,15 @@ internal fun ClimateProfileEditorDialog(
                             RowDivider()
                             Toggle("Lüfter mit ändern", includeFan, value = ScheduleMath.fanLabels.getOrElse(fan) { "–" }.takeIf { includeFan }, onInfo = { showFanInfo = true }) { includeFan = it }
                             AnimatedVisibility(includeFan) {
-                                Slider(
-                                    value = fan.toFloat(), onValueChange = { fan = Math.round(it) },
-                                    valueRange = 0f..4f, steps = 3, modifier = Modifier.padding(bottom = 4.dp),
-                                    colors = blueSliderColors()
-                                )
+                                SettingRow("Stufe") {
+                                    IconStepper(AirflowLabels.FAN, fan, icon = { FanLevelIcon(it) }) { fan = it }
+                                }
                             }
                             RowDivider()
                             Toggle("Vertikal", includeVertical) { includeVertical = it }
                             AnimatedVisibility(includeVertical) {
                                 SettingRow("Richtung") {
-                                    Dropdown(listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten"), vertical) { vertical = it }
+                                    IconStepper(AirflowLabels.VERTICAL, vertical, icon = { VerticalVaneIcon(it) }) { vertical = it }
                                 }
                             }
                             if (vaneLR) {
@@ -241,7 +238,7 @@ internal fun ClimateProfileEditorDialog(
                                 Toggle("Horizontal", includeHorizontal) { includeHorizontal = it }
                                 AnimatedVisibility(includeHorizontal) {
                                     SettingRow("Richtung") {
-                                        Dropdown(listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen"), horizontal) { horizontal = it }
+                                        IconStepper(AirflowLabels.HORIZONTAL, horizontal, icon = { HorizontalVaneIcon(it) }) { horizontal = it }
                                     }
                                 }
                                 RowDivider()
