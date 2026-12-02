@@ -1254,9 +1254,6 @@ private fun MainScreen(
                     Mode.FAN -> "Lüfter"
                     null -> "Unbekannt"
                 }
-                val fanLabel = when (state?.airFlow) {
-                    0 -> "Auto"; 1 -> "Leise"; 2 -> "Niedrig"; 3 -> "Mittel"; 4 -> "Hoch"; else -> "Unbekannt"
-                }
 
                 val shownDevice = devicesInRoom.firstOrNull { it.id == deviceId } ?: devicesInRoom.firstOrNull()
                 TemperatureCard(
@@ -1289,38 +1286,32 @@ private fun MainScreen(
                     }
                 }
 
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        SectionTitle("LÜFTER")
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            listOf("Auto", "Leise", "Niedrig", "Mittel", "Hoch").forEach { option ->
-                                ChoicePill(option, fanLabel == option, ready) { onFan(option) }
-                            }
-                        }
-                    }
-                }
-
+                val fanOptions = listOf("Auto", "Leise", "Niedrig", "Mittel", "Hoch")
                 val vertical = listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten")
                 val horizontal = listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen")
                 val supportsHorizontal = state != null && Codec.modelHasVaneLR(state.modelNrRaw) == true
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AirflowCard(
-                        modifier = Modifier.weight(1f),
-                        title = "VERTIKAL",
-                        selected = state?.windUD?.let { vertical.getOrNull(it) } ?: "",
-                        options = vertical,
-                        enabled = ready,
-                        onSelect = { onVerticalSwing(vertical.indexOf(it)) }
-                    )
-                    if (supportsHorizontal) {
-                        AirflowCard(
-                            modifier = Modifier.weight(1f),
-                            title = "HORIZONTAL",
-                            selected = horizontal.getOrNull(state!!.windLR) ?: "",
-                            options = horizontal,
-                            enabled = ready,
-                            onSelect = { onHorizontalSwing(horizontal.indexOf(it)) }
-                        )
+                // Lüfter und Lamellen als Bildchen mit ‹ › (seit 0.5.103).
+                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StepperControl(
+                                title = "LÜFTER", labels = fanOptions, selected = state?.airFlow?.takeIf { it in fanOptions.indices },
+                                enabled = ready, modifier = Modifier.weight(1f), icon = { FanLevelIcon(it) },
+                                onSelect = { onFan(fanOptions[it]) },
+                            )
+                            StepperControl(
+                                title = "VERTIKAL", labels = vertical, selected = state?.windUD?.takeIf { it in vertical.indices },
+                                enabled = ready, modifier = Modifier.weight(1f), icon = { VerticalVaneIcon(it) },
+                                onSelect = { onVerticalSwing(it) },
+                            )
+                        }
+                        if (supportsHorizontal) {
+                            StepperControl(
+                                title = "HORIZONTAL", labels = horizontal, selected = state?.windLR?.takeIf { it in horizontal.indices },
+                                enabled = ready, modifier = Modifier.fillMaxWidth(0.5f), icon = { HorizontalVaneIcon(it) },
+                                onSelect = { onHorizontalSwing(it) },
+                            )
+                        }
                     }
                 }
 
@@ -1533,57 +1524,6 @@ private fun ModeTile(modifier: Modifier, label: String, symbol: String, selected
             }
         }
         Text(label, color = if (selected) Color.White else TextMain, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-    }
-}
-
-@Composable
-private fun ChoicePill(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick),
-        color = if (selected) Color(0xFFE3EEF7) else Color(0xFFF3F6F9),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Text(label, Modifier.padding(horizontal = 11.dp, vertical = 9.dp), color = if (selected) Color(0xFF123B60) else TextMain, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-    }
-}
-
-@Composable
-private fun AirflowCard(modifier: Modifier, title: String, selected: String, options: List<String>, enabled: Boolean, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Card(modifier = modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-            Box(Modifier.fillMaxWidth()) {
-                Surface(
-                    onClick = { expanded = true },
-                    enabled = enabled,
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF2F5F8),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(selected.ifBlank { "—" }, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Spacer(Modifier.weight(1f))
-                        Text("▾", color = Muted, fontSize = 17.sp)
-                    }
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    options.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                expanded = false
-                                onSelect(option)
-                            },
-                            enabled = enabled
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
