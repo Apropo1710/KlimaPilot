@@ -62,12 +62,18 @@ class WfRacClient(
     private fun nowS() = now() / 1000
 
     private fun send(scheme: Scheme, command: String, payload: String): JSONObject {
-        val response = post(scheme, host, port, "/beaver/command/$command", payload, connectTimeoutMs, readTimeoutMs, certificatePin)
+        val response = try {
+            post(scheme, host, port, "/beaver/command/$command", payload, connectTimeoutMs, readTimeoutMs, certificatePin)
+        } catch (e: Exception) {
+            RawLog.record(host, scheme, command, payload, null, null, e)
+            throw e
+        }
         response.certificatePin?.let { certificatePin = it }
         return try {
-            JSONObject(response.body)
+            JSONObject(response.body).also { RawLog.record(host, scheme, command, payload, response.status, response.raw, null) }
         } catch (e: Exception) {
-            throw WfRacException(WfRacException.BAD_RESPONSE, "unexpected reply (HTTP ${response.status}): ${response.body.take(80)}")
+            RawLog.record(host, scheme, command, payload, response.status, response.raw, e)
+            throw WfRacException(WfRacException.BAD_RESPONSE, "unexpected reply (HTTP ${response.status}, ${response.raw.size} bytes): ${response.body.take(80)}")
         }
     }
 
@@ -191,13 +197,35 @@ class WfRacClient(
             runCatching { registerAccount(airconId, java.util.TimeZone.getDefault().id) }
                 .onFailure { trace.note("V2 registration before write failed: ${it.message}") }
         }
-        val contents = request(
-            "setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)),
-            v2AirconId = airconId.takeIf { usesAccountV2(it) },
-        )
+        val contents = try {
+            request(
+                "setAirconStat", mapOf("airconId" to airconId, "airconStat" to Codec.encode(state, keepFan)),
+                v2AirconId = airconId.takeIf { usesAccountV2(it) },
+            )
+        } catch (e: Exception) {
+            // 033/222 (Schlafzimmer, 02.12.2026) applies the write but breaks the answer: empty or
+            // unreadable body, or the connection drops. Read back and accept what the unit now reports.
+            // Also result 12: seen together with a write that went through.
+            val broken = (e is WfRacException && (e.code == WfRacException.BAD_RESPONSE || e.code == WfRacException.UNIT_REFUSED)) ||
+                (e is java.io.IOException && e !is UnitUnreachableException)
+            if (!broken) throw e
+            val now = runCatching { getStatus(airconId).state }.getOrNull()
+            if (now != null && sameSettings(now, state, keepFan)) {
+                trace.note("setAirconStat answered ${e.message?.take(60)}, status confirms the write")
+                ownLockUntil[airconId] = nowS() + WRITE_LOCK_S
+                return now
+            }
+            throw e
+        }
         ownLockUntil[airconId] = nowS() + WRITE_LOCK_S
         return Codec.decode(contents.getString("airconStat"))
     }
+
+    /** Whether [now] shows every setting [wanted] asks for (the fan only when it was sent). */
+    private fun sameSettings(now: AirconState, wanted: AirconState, keepFan: Boolean) =
+        now.power == wanted.power && now.mode == wanted.mode && now.presetTemp == wanted.presetTemp &&
+            now.windUD == wanted.windUD && now.windLR == wanted.windLR && now.entrust == wanted.entrust &&
+            (keepFan || now.airFlow == wanted.airFlow)
 
     /** A full account table is told apart from other refusals by the unit's account count. */
     override suspend fun registerAccount(airconId: String, timezone: String) {
@@ -265,5 +293,35 @@ internal object AccountFormat {
         }
         val m = mcu?.trim()?.toIntOrNull() ?: return false
         return MCU_V2_RANGES.any { m in it }
+    }
+}
+
+/**
+ * Detail log of the module conversation (seit 0.5.107), switchable in Diagnose → Verbindungsprotokoll.
+ * Records write commands and every failed request: what was sent and what came back, the body as
+ * text and as hex when it is not readable. Goes into the connection log; off by default.
+ */
+internal object RawLog {
+    @Volatile var enabled: Boolean = false
+    private val WRITES = setOf("setAirconStat", "updateAccountInfo", "deleteAccountInfo")
+
+    fun record(host: String, scheme: Scheme, command: String, payload: String, status: Int?, body: ByteArray?, error: Throwable?) {
+        if (!enabled || (command !in WRITES && error == null)) return
+        val text = body?.toString(Charsets.UTF_8)
+        val readable = text != null && text.none { it == '\uFFFD' }
+        val hex = body?.take(160)?.joinToString(" ") { "%02x".format(it) }
+        val detail = buildString {
+            append("${scheme.name} $host · $command · gesendet: ${payload.take(600)}")
+            append(" · Antwort: ")
+            when {
+                status == null -> append("keine (${error?.javaClass?.simpleName}: ${error?.message?.take(120)})")
+                else -> {
+                    append("HTTP $status, ${body?.size ?: 0} Bytes")
+                    if (readable) append(": ${text!!.take(600)}") else append(", hex: $hex")
+                    if (error != null) append(" · Fehler: ${error.message?.take(120)}")
+                }
+            }
+        }
+        de.klimapilot.app.AppDiagnostics.log(host, "Rohdaten", detail, force = true)
     }
 }

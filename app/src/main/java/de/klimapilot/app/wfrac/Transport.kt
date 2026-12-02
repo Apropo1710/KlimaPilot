@@ -83,7 +83,7 @@ class NoAnswerException(val afterMs: Int, cause: Throwable) : IOException("no an
  */
 class WrongProtocolException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-internal class HttpResult(val status: Int, val body: String, val certificatePin: String?)
+internal class HttpResult(val status: Int, val body: String, val certificatePin: String?, val raw: ByteArray = ByteArray(0))
 
 /**
  * One POST over a fresh connection, written with a single write() call. The module's
@@ -151,8 +151,8 @@ internal fun post(
                     write(request)
                     flush()
                 }
-                val (status, text) = readResponse(it.getInputStream())
-                return HttpResult(status, text, trust?.observedPin)
+                val (status, bytes) = readResponse(it.getInputStream())
+                return HttpResult(status, bytes.toString(Charsets.UTF_8), trust?.observedPin, bytes)
             }
         } catch (e: SocketTimeoutException) {
             throw NoAnswerException(readTimeoutMs, e)
@@ -177,7 +177,7 @@ private fun answeredInPlainText(e: SSLException): Boolean {
         .any { text.contains(it, ignoreCase = true) }
 }
 
-private fun readResponse(input: InputStream): Pair<Int, String> {
+private fun readResponse(input: InputStream): Pair<Int, ByteArray> {
     val head = ByteArrayOutputStream()
     var last4 = 0
     while (last4 != 0x0d0a0d0a) {
@@ -203,7 +203,7 @@ private fun readResponse(input: InputStream): Pair<Int, String> {
         headers["content-length"] != null -> readExactly(input, headers.getValue("content-length").toInt())
         else -> input.readBytes()
     }
-    return status to body.toString(Charsets.UTF_8)
+    return status to body
 }
 
 private fun readExactly(input: InputStream, length: Int): ByteArray {
