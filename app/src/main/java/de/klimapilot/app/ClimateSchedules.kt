@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -246,7 +247,7 @@ internal object ScheduleProfileRuns {
 internal object ScheduleMath {
     private val weekdayShort = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     private val modeLabels = mapOf("AUTO" to "Auto", "COOL" to "Kühlen", "HEAT" to "Heizen", "FAN" to "Lüfter", "DRY" to "Trocknen")
-    val fanLabels = listOf("Auto", "Leise", "Niedrig", "Mittel", "Hoch")
+    val fanLabels = AirflowLabels.FAN
 
     fun parseTime(time: String): LocalTime? = runCatching { LocalTime.parse(time) }.getOrNull()
 
@@ -871,19 +872,13 @@ internal fun Group(title: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun SettingRow(label: String, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = SText, fontSize = 14.sp, modifier = Modifier.weight(1f))
         trailing()
     }
 }
 
 /** Blue instead of the theme's lilac for inactive tracks and switches. */
-@Composable
-internal fun blueSliderColors() = androidx.compose.material3.SliderDefaults.colors(
-    thumbColor = SBlue, activeTrackColor = SBlue, inactiveTrackColor = SSegmentBg,
-    activeTickColor = Color.White.copy(alpha = 0.7f), inactiveTickColor = SBlue.copy(alpha = 0.45f)
-)
-
 @Composable
 internal fun blueSwitchColors() = SwitchDefaults.colors(
     checkedThumbColor = Color.White, checkedTrackColor = SBlue,
@@ -1155,25 +1150,17 @@ private fun ScheduleEditor(
                                     MiniRound("+") { temp = (temp + 0.5).coerceAtMost(30.0) }
                                 }
                                 RowDivider()
-                                Column(Modifier.padding(top = 10.dp, bottom = 2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Lüfter", color = SText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                        Text(ScheduleMath.fanLabels.getOrElse(fan) { "–" }, color = SBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                    androidx.compose.material3.Slider(
-                                        value = fan.toFloat(), onValueChange = { fan = Math.round(it) },
-                                        valueRange = 0f..4f, steps = 3,
-                                        colors = blueSliderColors()
-                                    )
+                                SettingRow("Lüfter") {
+                                    IconStepper(AirflowLabels.FAN, fan, icon = { FanLevelIcon(it) }) { fan = it }
                                 }
                                 RowDivider()
                                 SettingRow("Vertikal") {
-                                    Dropdown(listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten"), vertical) { vertical = it }
+                                    IconStepper(AirflowLabels.VERTICAL, vertical, icon = { VerticalVaneIcon(it) }) { vertical = it }
                                 }
                                 if (supportsVaneLR) {
                                     RowDivider()
                                     SettingRow("Horizontal") {
-                                        Dropdown(listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen"), horizontal) { horizontal = it }
+                                        IconStepper(AirflowLabels.HORIZONTAL, horizontal, icon = { HorizontalVaneIcon(it) }) { horizontal = it }
                                     }
                                     RowDivider()
                                     SettingRow("3D-Auto-Luftstrom") {

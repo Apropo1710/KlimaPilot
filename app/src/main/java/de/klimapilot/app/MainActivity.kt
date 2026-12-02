@@ -1286,9 +1286,9 @@ private fun MainScreen(
                     }
                 }
 
-                val fanOptions = listOf("Auto", "Leise", "Niedrig", "Mittel", "Hoch")
-                val vertical = listOf("Auto", "Ganz oben", "Mitte oben", "Mitte unten", "Ganz unten")
-                val horizontal = listOf("Auto", "Links außen", "Links", "Mitte links", "Mitte", "Mitte rechts", "Rechts", "Rechts außen")
+                val fanOptions = AirflowLabels.FAN
+                val vertical = AirflowLabels.VERTICAL
+                val horizontal = AirflowLabels.HORIZONTAL
                 val supportsHorizontal = state != null && Codec.modelHasVaneLR(state.modelNrRaw) == true
                 // Lüfter und Lamellen als Bildchen mit ‹ › (seit 0.5.103).
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
