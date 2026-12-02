@@ -82,7 +82,18 @@ internal object AppDiagnostics {
     private var context: Context? = null
     private val lastReach = mutableMapOf<String, Pair<Boolean, Long>>()
 
-    fun init(context: Context) { this.context = context.applicationContext }
+    fun init(context: Context) {
+        this.context = context.applicationContext
+        de.klimapilot.app.wfrac.RawLog.enabled = prefs()?.getBoolean("raw", false) == true
+    }
+
+    /** „Befehle im Detail mitschreiben“ – nur dieses Smartphone. */
+    var rawEnabled: Boolean
+        get() = prefs()?.getBoolean("raw", false) == true
+        set(value) {
+            prefs()?.edit()?.putBoolean("raw", value)?.apply()
+            de.klimapilot.app.wfrac.RawLog.enabled = value
+        }
 
     private fun onWlan(): Boolean {
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
@@ -276,6 +287,8 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
     var showInfo by remember { mutableStateOf(false) }
     var journalOpen by remember { mutableStateOf(false) }
     var connectionsOpen by remember { mutableStateOf(false) }
+    var rawOn by remember { mutableStateOf(AppDiagnostics.rawEnabled) }
+    var showRawInfo by remember { mutableStateOf(false) }
     var eventsOn by remember { mutableStateOf(EventJournal.enabled) }
     // Beide Schalter liegen in derselben Konfiguration in ioBroker.
     fun saveConfig() {
@@ -382,6 +395,17 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                                                     on = value
                                                     AppDiagnostics.setEnabledLocal(value)
                                                     saveConfig()
+                                                }, colors = blueSwitchColors())
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Befehle im Detail mitschreiben", color = SText, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                                Box(Modifier.padding(end = 6.dp).size(26.dp).clip(CircleShape).clickable { showRawInfo = true }, contentAlignment = Alignment.Center) {
+                                                    Text("ⓘ", color = SMuted, fontSize = 15.sp)
+                                                }
+                                                Switch(rawOn, { value ->
+                                                    rawOn = value
+                                                    AppDiagnostics.rawEnabled = value
+                                                    refresh++
                                                 }, colors = blueSwitchColors())
                                             }
                                             if (entries.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
@@ -539,6 +563,21 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                         .setPrimaryClip(ClipData.newPlainText("KlimaPilot Betriebsdaten", text))
                 }) { Text("Kopieren") }
+            }
+        )
+    }
+
+    if (showRawInfo) {
+        KlimaPilotAlertDialog(
+            onDismissRequest = { showRawInfo = false },
+            confirmButton = { TextButton(onClick = { showRawInfo = false }) { Text("OK") } },
+            title = { Text("Befehle im Detail") },
+            text = {
+                Text(
+                    "Schreibt bei jedem Befehl an eine Anlage und bei jeder fehlgeschlagenen Anfrage mit, was die App gesendet " +
+                        "und was die Anlage geantwortet hat – auch unlesbare Antworten als Hex. Nur auf diesem Smartphone, " +
+                        "erscheint im Verbindungsprotokoll. Zum Auswerten „Kopieren“ und mir schicken; danach wieder abschalten."
+                )
             }
         )
     }

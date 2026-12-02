@@ -1142,7 +1142,21 @@ async function sendCommand(unit, transform, who) {
                 ownWrite[unit.airconId] = Date.now();
                 return { before: current, after: next };
             } catch (e) {
-                if (!e.refused || attempt === 2) throw e;
+                // 033/222 (Schlafzimmer, 02.12.2026) führt den Befehl teils aus, bricht aber die Antwort ab
+                // („socket hang up“, unlesbarer Body) oder meldet trotzdem result 12. Zurücklesen: Steht die
+                // Anlage schon so, wie gewünscht, gilt der Befehl als ausgeführt.
+                const back = decodeStat((await readStat(unit)).airconStat);
+                const keepFan = next.airFlow === current.airFlow;
+                const same = back.power === next.power && back.mode === next.mode && back.presetTemp === next.presetTemp
+                    && back.windUD === next.windUD && back.windLR === next.windLR && back.entrust === next.entrust
+                    && (keepFan || back.airFlow === next.airFlow);
+                if (same) {
+                    ownWrite[unit.airconId] = Date.now();
+                    eventLog(unit.name || unit.airconId, `Antwort auf den Befehl war fehlerhaft (${e.message}), die Anlage steht aber wie gewünscht – gilt als ausgeführt`);
+                    return { before: current, after: back };
+                }
+                if (!e.refused) throw e;
+                if (attempt === 2) throw e;
                 // Abgelehnt: entweder sperrt gerade ein anderes Gerät (bis zu 60 s nach seinem
                 // letzten Befehl) oder das Modul kennt unser Konto nicht mehr.
                 const after = await readStat(unit);

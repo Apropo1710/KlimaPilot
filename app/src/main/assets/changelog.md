@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.107 – 02.12.2026
+- Schlafzimmer mit neuer Firmware: Die Anlage führt Befehle offenbar aus, schickt aber eine kaputte Antwort. App und ioBroker-Skript lesen danach die Anlage zurück – steht sie wie gewünscht, gilt der Befehl als ausgeführt.
+- Neu in Diagnose → Verbindungsprotokoll: „Befehle im Detail mitschreiben“ (nur dieses Smartphone, abschaltbar). Zeigt, was genau gesendet wurde und was die Anlage geantwortet hat.
+
 ## 0.5.106 – 02.12.2026
 - Neue Firmware: App und ioBroker-Skript melden sich jetzt vor dem ersten Befehl einmal im neuen Format bei der Anlage an, statt erst auf eine Ablehnung zu warten.
 - Das Skript lässt zwischen zwei Anfragen an dieselbe Anlage mindestens gut 1 Sekunde Pause. Vorher kam der Befehl direkt nach dem Auslesen – das verträgt das WLAN-Modul schlecht.
