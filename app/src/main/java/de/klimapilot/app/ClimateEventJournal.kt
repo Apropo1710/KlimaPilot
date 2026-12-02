@@ -30,13 +30,24 @@ internal object EventJournal {
         }
     }
 
+    private var prefs: android.content.SharedPreferences? = null
+
+    /** Abschaltbar in der Diagnose (seit 0.5.105); gilt für alle Smartphones und das Skript (über ioBroker). */
+    val enabled: Boolean get() = prefs?.getBoolean("events_enabled", true) ?: true
+
+    fun setEnabledLocal(value: Boolean) {
+        prefs?.edit()?.putBoolean("events_enabled", value)?.apply()
+    }
+
     fun init(context: Context) {
         if (file == null) file = File(context.applicationContext.filesDir, FILE)
+        if (prefs == null) prefs = context.applicationContext.getSharedPreferences("klimapilot_settings", Context.MODE_PRIVATE)
         prune()
     }
 
     @Synchronized
     fun log(category: String, subject: String, text: String) {
+        if (!enabled) return
         val target = file ?: return
         runCatching {
             val line = JSONObject().put("at", System.currentTimeMillis()).put("c", category).put("s", subject).put("t", text).toString()

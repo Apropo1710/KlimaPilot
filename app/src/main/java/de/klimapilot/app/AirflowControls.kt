@@ -110,13 +110,15 @@ internal fun HorizontalVaneIcon(position: Int, modifier: Modifier = Modifier) {
         val pairs = listOf("LL", "LM", "MM", "MR", "RR", "LR", "RL")
         val length = size.height * 0.62f
         val pivots = listOf(Offset(size.width * 0.28f, size.height * 0.2f), Offset(size.width * 0.72f, size.height * 0.2f))
-        if (position in 1..7) {
-            val pair = pairs[position - 1]
-            pivots.forEachIndexed { i, p -> drawJet(p, 90f - dir.getValue(pair[i]), length, IconOn, 5f) }
-        } else {
-            pivots.forEach { p -> listOf(-30f, 0f, 30f).forEach { d -> drawJet(p, 90f - d, length, IconAuto, 3f) } }
-            drawAutoBadge()
+        // Alle drei Stellungen je Lamelle blass, die gewählte blau darüber – wie bei der vertikalen Lamelle.
+        val pair = pairs.getOrNull(position - 1)
+        pivots.forEachIndexed { i, p ->
+            dir.forEach { (key, d) ->
+                if (pair?.get(i) != key) drawJet(p, 90f - d, length, if (position == 0) IconAuto else IconOff, 4f)
+            }
+            if (pair != null) drawJet(p, 90f - dir.getValue(pair[i]), length, IconOn, 5f)
         }
+        if (position == 0) drawAutoBadge()
     }
 }
 

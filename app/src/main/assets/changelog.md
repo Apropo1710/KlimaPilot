@@ -1,0 +1,40 @@
+# KlimaPilot – Änderungen
+
+Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
+
+## 0.5.105 – 02.12.2026
+- Horizontale Lamellen: Die gerade nicht gewählten Stellungen sind wie bei der vertikalen Lamelle blass angedeutet.
+- Diagnose: Firmware, Verbindungsprotokoll und Ereignisprotokoll sind jetzt Kacheln in derselben Farbe mit Rahmen statt weißer Kästen.
+- „Verbindungen protokollieren“ steht jetzt in der Kachel Verbindungsprotokoll.
+- Das Ereignisprotokoll lässt sich mit „Ereignisse protokollieren“ abschalten – auf allen Smartphones und im ioBroker-Skript.
+- Neu: dieser Changelog in den Einstellungen.
+
+## 0.5.104 – 02.12.2026
+- Lüfter und Lamellen mit neuen Bildchen nach Vorbild der Original-App; horizontal mit zwei Lamellen links und rechts.
+- Die horizontalen Stellungen heißen jetzt richtig (Links-Links bis Rechts-Links) – gesteuert wurde schon immer richtig, nur die Namen stimmten nicht.
+- Profil- und Zeitplan-Editor zeigen dieselben Bildchen.
+
+## 0.5.103 – 02.12.2026
+- Lüfter und Lamellen auf der Hauptseite als Bildchen mit ‹ ›. Mehrere Tipps werden zu einem Befehl zusammengefasst.
+
+## 0.5.102 – 02.12.2026
+- Auch die Kacheln in „Systemeinstellungen“ und „Diagnose“ lassen sich verschieben.
+- Verbindungsprotokoll zum Aufklappen.
+
+## 0.5.101 – 02.12.2026
+- Kacheln in den Einstellungen per langem Drücken und Ziehen anordnen.
+- Firmware-Kachel zum Aufklappen.
+- Rückfrage vor dem Löschen eines Zeitplans.
+
+## 0.5.100 – 01.12.2026
+- Unterstützung der neuen Modul-Firmware (033/222). App und Skript erkennen sie selbst.
+- Systemeinstellungen und App-Version im selben Blau wie die übrigen Kacheln.
+
+## 0.5.99 – 01.12.2026
+- Diagnose zeigt die Firmware der WLAN-Module.
+
+## 0.5.97 – 29.11.2026
+- Profil-Editor: „Lüfter mit ändern“ ist standardmäßig aus, damit Eco erhalten bleibt.
+
+## 0.5.95 – 29.11.2026
+- Befehle ändern die Lüfterstufe nur noch, wenn sie sich wirklich ändert – Eco bleibt sonst an.
