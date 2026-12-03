@@ -94,7 +94,7 @@ Alle Datenpunkte unter `0_userdata.0.KlimaPilot`, die andere Programme (z. B. ei
 | `roomTemp.samples` | Skript | nur lesen |
 | `roomTemp.model` | Skript | nur lesen |
 | `roomTemp.track` | Skript (intern) | nicht verwenden |
-| `roomTemp.sensors` | Nutzer | schreiben (Raumthermometer je Anlage: `{ "<airconId>": "shelly.0.….Temperature0.Celsius" }`; leer = automatisch über den Raumnamen im Shelly-Gerätenamen) |
+| `roomTemp.sensors` | Nutzer | schreiben (Raumthermometer je Anlage: `{ "<airconId>": "shelly.0.….Temperature0.Celsius" }`; leer = automatisch über den Raumnamen im Shelly-Gerätenamen, `"-"` = keines; seit 0.5.109 in der App unter Einstellungen → Raumthermometer) |
 | `roomTemp.sensorSamples` | Skript (intern) | nur lesen (Shelly-Werte mit Anlagenzustand, bis 300 je Lage) |
 | `roomTemp.probe` | Nutzer | schreiben (beliebiger Wert startet die einmalige Betriebsdaten-Prüfung) |
 | `roomTemp.probeResult` | Skript | nur lesen |
