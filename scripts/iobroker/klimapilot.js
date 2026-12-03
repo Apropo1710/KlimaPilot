@@ -785,20 +785,23 @@ function solve(A, b) {
     return M.map((row, i) => row[n] / (row[i] || 1e-9));
 }
 
-function ridgeFit(X, y, lambda) {
+/** Gewichtete Ridge-Regression (W fehlt = alle Gewichte 1). */
+function ridgeFit(X, y, lambda, W) {
     const n = X.length, k = X[0].length;
+    const w = W || Array(n).fill(1);
+    const total = w.reduce((a, v) => a + v, 0) || 1;
     const mean = Array(k).fill(0), sd = Array(k).fill(0);
-    for (const x of X) x.forEach((v, j) => { mean[j] += v / n; });
-    for (const x of X) x.forEach((v, j) => { sd[j] += (v - mean[j]) ** 2 / n; });
+    X.forEach((x, r) => x.forEach((v, j) => { mean[j] += w[r] * v / total; }));
+    X.forEach((x, r) => x.forEach((v, j) => { sd[j] += w[r] * (v - mean[j]) ** 2 / total; }));
     for (let j = 0; j < k; j++) sd[j] = Math.sqrt(sd[j]) > 1e-6 ? Math.sqrt(sd[j]) : 1;
-    const ym = y.reduce((a, v) => a + v, 0) / n;
+    const ym = y.reduce((a, v, r) => a + w[r] * v, 0) / total;
     const Z = X.map(x => x.map((v, j) => (v - mean[j]) / sd[j]));
     const A = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => (i === j ? lambda : 0)));
     const b = Array(k).fill(0);
     Z.forEach((z, r) => {
         for (let i = 0; i < k; i++) {
-            b[i] += z[i] * (y[r] - ym);
-            for (let j = 0; j < k; j++) A[i][j] += z[i] * z[j];
+            b[i] += w[r] * z[i] * (y[r] - ym);
+            for (let j = 0; j < k; j++) A[i][j] += w[r] * z[i] * z[j];
         }
     });
     return { mean, sd, w: solve(A, b), ym };
@@ -806,42 +809,58 @@ function ridgeFit(X, y, lambda) {
 
 const ridgePredict = (m, x) => m.ym + x.reduce((a, v, j) => a + m.w[j] * (v - m.mean[j]) / m.sd[j], 0);
 
-/** Mittlerer Fehler in der Kreuzprüfung (bis 60 Werte: jeder einzeln weggelassen, sonst 10 Teile). */
-function crossValidate(X, y, lambda) {
+/** Mittlerer (gewichteter) Fehler in der Kreuzprüfung (bis 60 Werte: jeder einzeln weggelassen, sonst 10 Teile). */
+function crossValidate(X, y, lambda, W) {
     const n = y.length, folds = n <= 60 ? n : 10;
-    let errModel = 0, errMean = 0;
+    const w = W || Array(n).fill(1);
+    let errModel = 0, errMean = 0, total = 0;
     for (let f = 0; f < folds; f++) {
-        const trainX = [], trainY = [], testI = [];
+        const trainX = [], trainY = [], trainW = [], testI = [];
         for (let i = 0; i < n; i++) {
             if (i % folds === f) testI.push(i);
-            else { trainX.push(X[i]); trainY.push(y[i]); }
+            else { trainX.push(X[i]); trainY.push(y[i]); trainW.push(w[i]); }
         }
         if (!testI.length || trainY.length < 2) continue;
-        const m = lambda === null ? null : ridgeFit(trainX, trainY, lambda);
-        const avg = trainY.reduce((a, v) => a + v, 0) / trainY.length;
+        const m = lambda === null ? null : ridgeFit(trainX, trainY, lambda, trainW);
+        const tw = trainW.reduce((a, v) => a + v, 0) || 1;
+        const avg = trainY.reduce((a, v, r) => a + trainW[r] * v, 0) / tw;
         for (const i of testI) {
-            if (m) errModel += Math.abs(ridgePredict(m, X[i]) - y[i]);
-            errMean += Math.abs(avg - y[i]);
+            if (m) errModel += w[i] * Math.abs(ridgePredict(m, X[i]) - y[i]);
+            errMean += w[i] * Math.abs(avg - y[i]);
+            total += w[i];
         }
     }
-    return { model: errModel / n, mean: errMean / n };
+    total = total || 1;
+    return { model: errModel / total, mean: errMean / total };
+}
+
+/**
+ * Gewicht eines Messwerts (seit 0.5.110): eingetragene Werte 1. Shelly-Werte sind nur direkt nach
+ * der Meldung genau – danach kann der Raum bis knapp an die Meldeschwelle (0,5 °C) abweichen, ohne dass
+ * der Shelly meldet. Bis 10 min alt zählt ein Paar voll, danach 10 min / Alter, mindestens 0,2.
+ */
+function roomSampleWeight(s) {
+    if (s.src !== 'shelly' || typeof s.age !== 'number') return 1;
+    return Math.max(0.2, Math.min(1, 600000 / Math.max(s.age, 1)));
 }
 
 function roomFit(airconId, samples) {
     const usable = samples.filter(s => s && s.f && typeof s.offset === 'number');
     const n = usable.length;
     const y = usable.map(s => s.offset);
+    const W = usable.map(roomSampleWeight);
+    const wSum = W.reduce((a, v) => a + v, 0);
     const fit = { n, using: 'none', min: n ? Math.min(...y) : 0, max: n ? Math.max(...y) : 0 };
     if (n >= ROOM_MIN_MEAN) {
         fit.using = 'mean';
-        fit.mean = y.reduce((a, v) => a + v, 0) / n;
-        fit.cvMean = crossValidate(usable.map(() => [0]), y, null).mean;
+        fit.mean = y.reduce((a, v, i) => a + W[i] * v, 0) / wSum;
+        fit.cvMean = crossValidate(usable.map(() => [0]), y, null, W).mean;
     }
     if (n >= ROOM_MIN_MODEL) {
         const X = usable.map(s => ROOM_FEATURES.map(name => Number(s.f[name]) || 0));
         let best = null;
         for (const lambda of ROOM_LAMBDAS) {
-            const cv = crossValidate(X, y, lambda);
+            const cv = crossValidate(X, y, lambda, W);
             if (!best || cv.model < best.cv) best = { lambda, cv: cv.model };
         }
         fit.cvModel = best.cv;
@@ -849,7 +868,7 @@ function roomFit(airconId, samples) {
         // Nur übernehmen, wenn das Modell spürbar besser trifft als der einfache Mittelwert.
         if (best.cv < fit.cvMean - 0.05) {
             fit.using = 'model';
-            fit.ridge = ridgeFit(X, y, best.lambda);
+            fit.ridge = ridgeFit(X, y, best.lambda, W);
             fit.weights = Object.fromEntries(ROOM_FEATURES.map((name, j) => [name, Math.round(fit.ridge.w[j] / fit.ridge.sd[j] * 1000) / 1000]));
         }
     }
