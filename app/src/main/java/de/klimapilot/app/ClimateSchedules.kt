@@ -245,6 +245,14 @@ internal object ScheduleProfileRuns {
 }
 
 internal object ScheduleMath {
+    /** " am 02.12. 20:00" für den Zeitpunkt eines Zeitplan-Versuchs (ISO aus dem Skript); leer, wenn unbekannt. */
+    fun attemptTime(at: String?): String = at?.let { raw ->
+        runCatching {
+            val time = java.time.Instant.parse(raw).atZone(java.time.ZoneId.systemDefault())
+            " am %02d.%02d. %02d:%02d".format(time.dayOfMonth, time.monthValue, time.hour, time.minute)
+        }.getOrNull()
+    }.orEmpty()
+
     private val weekdayShort = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     private val modeLabels = mapOf("AUTO" to "Auto", "COOL" to "Kühlen", "HEAT" to "Heizen", "FAN" to "Lüfter", "DRY" to "Trocknen")
     val fanLabels = AirflowLabels.FAN
@@ -744,7 +752,7 @@ internal fun ScheduleSection(device: UserDevice?, currentState: AirconState?) {
                         Column(Modifier.weight(1f)) {
                             Text(ScheduleMath.scheduleLabel(item, now), color = if (item.enabled) SText else SMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(ScheduleMath.actionLabel(item), color = SMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (failed) Text("Letzter Versuch fehlgeschlagen: ${run!!.result}", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, maxLines = 2)
+                            if (failed) Text("Letzter Versuch${ScheduleMath.attemptTime(run!!.at)} fehlgeschlagen: ${run.result}", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, maxLines = 2)
                             else if (item.kind == "once" && run?.done == true) Text("Erledigt", color = SMuted, fontSize = 11.sp)
                         }
                         Switch(
