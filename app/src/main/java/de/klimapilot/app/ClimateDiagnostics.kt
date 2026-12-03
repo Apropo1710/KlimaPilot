@@ -267,6 +267,13 @@ internal class DiagnosticsIoBroker {
         }
     }
 
+    /** Ereignisprotokoll des Skripts in ioBroker leeren (seit 0.5.114; vorher löschte „Leeren“ nur die Einträge des Handys). */
+    fun clearEvents(address: String, callback: (Result?, String?) -> Unit) = session(address, callback) { socket, finish ->
+        write(socket, EVENTS_ID, "KlimaPilot – Ereignisprotokoll des Skripts (48 h)", JSONObject().put("entries", JSONArray())) { ok ->
+            if (!ok) finish(null, "Ereignisprotokoll in ioBroker konnte nicht geleert werden.") else read(socket) { finish(it, null) }
+        }
+    }
+
     companion object {
         const val CONFIG_ID = "0_userdata.0.KlimaPilot.diagnostics.config"
         const val LOG_ID = "0_userdata.0.KlimaPilot.diagnostics.log"
@@ -308,7 +315,9 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
     var probeText by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(expanded, refresh) {
+    // Seit 0.5.114 auch beim Aufklappen der beiden Protokolle neu laden (seit den Unterkacheln in 0.5.10x lud
+    // die Liste nur beim Aufklappen der ganzen Diagnose – neue Einträge kamen erst mit „Aktualisieren“).
+    LaunchedEffect(expanded, refresh, connectionsOpen, journalOpen) {
         if (!expanded) return@LaunchedEffect
         io.load(address) { result, error ->
             if (result != null) {
@@ -495,7 +504,16 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                                                     modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
                                                 ) { Text("Kopieren", fontSize = 12.sp) }
                                                 OutlinedButton(
-                                                    onClick = { EventJournal.clear(); journalVersion++ },
+                                                    onClick = {
+                                                        EventJournal.clear()
+                                                        scriptEvents = emptyList()
+                                                        journalVersion++
+                                                        status = "Wird geleert …"
+                                                        io.clearEvents(address) { result, error ->
+                                                            if (result != null) { scriptEvents = result.events; remote = result.entries; status = "Ereignisprotokoll geleert." }
+                                                            else status = error.orEmpty()
+                                                        }
+                                                    },
                                                     modifier = Modifier.weight(1f).height(38.dp), contentPadding = PaddingValues(horizontal = 4.dp)
                                                 ) { Text("Leeren", fontSize = 12.sp) }
                                             }
