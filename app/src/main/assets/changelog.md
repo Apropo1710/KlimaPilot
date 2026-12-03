@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.110 – 03.12.2026
+- Lernen aus dem Shelly: Ein Shelly-Wert ist nur direkt nach seiner Meldung genau, danach kann der Raum schon bis knapp 0,5 °C abweichen, ohne dass der Shelly meldet. Paare mit frischem Wert (bis 10 Minuten alt) zählen jetzt voll, ältere schwächer (nach einer Stunde nur noch ein Fünftel). Eingetragene Werte zählen weiter voll.
+- Nur das ioBroker-Skript ist geändert – bitte in der App unter System neu installieren.
+
 ## 0.5.109 – 03.12.2026
 - Neue Einstellungskachel „Raumthermometer“ (nur Administrator): Shelly je Klimaanlage auswählen – automatisch nach Raumname, ein bestimmter Shelly oder keiner.
 - Dort schaltbar: „Gelernten Wert zum Vergleich zeigen“ (Standard aus). Unter „Innen“ steht dann klein, was ohne Shelly angezeigt würde, und die Differenz.
