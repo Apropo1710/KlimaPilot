@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,10 +57,17 @@ internal fun KlimaPilotAlertDialog(
     dismissButton: (@Composable () -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(28.dp)
+    val bars = rememberActivityBars()
     ScaledDialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val clearance = rememberBarClearance(bars)
+        val density = androidx.compose.ui.platform.LocalDensity.current
         Surface(
-            // Clear of status and navigation bar, also with long texts.
-            modifier = Modifier.fillMaxWidth().systemBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            // Clear of status and navigation bar, also with long texts. systemBarsPadding is not enough:
+            // the dialog window gets no usable insets on some devices (Android 15, 3-button navigation;
+            // user 03.12.: "Schließen" lay behind the navigation bar), so the overlap is measured.
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = with(density) { clearance.first.toDp() }, bottom = with(density) { clearance.second.toDp() })
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             shape = shape,
             color = containerColor,
             border = BorderStroke(1.5.dp, DialogBlue.copy(alpha = 0.35f)),
@@ -113,6 +119,52 @@ internal fun KlimaPilotAlertDialog(
             }
         }
     }
+}
+
+/** Status bar top and navigation bar bottom of the activity window, in px (read outside the dialog). */
+private class ActivityBars(val view: android.view.View, val statusTop: Int, val navBottom: Int)
+
+@Composable
+private fun rememberActivityBars(): ActivityBars {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    // The activity's own decor view, also when this dialog is opened from inside a full-screen dialog.
+    var ctx = view.context
+    while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+    val root = (ctx as? android.app.Activity)?.window?.decorView ?: view.rootView
+    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    val statusTop = maxOf(insets?.top ?: 0, WindowInsets.statusBars.getTop(density))
+    val navBottom = maxOf(insets?.bottom ?: 0, WindowInsets.navigationBars.getBottom(density))
+    return ActivityBars(root, statusTop, navBottom)
+}
+
+/**
+ * How far the dialog window reaches into the status bar (first) and navigation bar (second), in px,
+ * measured from the window's bounds on the screen. Only grows while the dialog is open, so padding that
+ * makes a centred window taller cannot make it bounce (same lesson as FullScreenDialog, 0.5.84).
+ */
+@Composable
+private fun rememberBarClearance(bars: ActivityBars): Pair<Int, Int> {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    var clearance by remember { mutableStateOf(0 to 0) }
+    androidx.compose.runtime.DisposableEffect(window) {
+        if (window == null) return@DisposableEffect onDispose { }
+        val decor = window.decorView
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            if (decor.height == 0 || bars.view.height == 0) return@OnGlobalLayoutListener
+            val screen = IntArray(2).also { bars.view.getLocationOnScreen(it) }
+            val own = IntArray(2).also { decor.getLocationOnScreen(it) }
+            val t = (screen[1] + bars.statusTop - own[1]).coerceAtLeast(0)
+            val b = (own[1] + decor.height - (screen[1] + bars.view.height - bars.navBottom)).coerceAtLeast(0)
+            val next = maxOf(clearance.first, t) to maxOf(clearance.second, b)
+            if (next != clearance) clearance = next
+        }
+        decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose { decor.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
+    return clearance
 }
 
 /**
