@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.112 – 03.12.2026
+- Popups (z. B. Raumtemperatur): Die Knöpfe unten („Schließen“, „Speichern“ …) liegen nicht mehr hinter der Navigationsleiste. Der Abstand zu Status- und Navigationsleiste wird jetzt gemessen, wie schon bei den Vollbild-Seiten.
+
 ## 0.5.111 – 03.12.2026
 - Raumtemperatur-Dialog (nur Administrator): „Alle eingetragenen Werte löschen“, sobald ein Raumthermometer mitlernt. Mit Rückfrage. Gelöscht wird in ioBroker und in der Sicherung auf dem Handy; aus Sicherungen anderer Handys kommen die alten Werte nicht zurück. Danach lernt KlimaPilot nur noch aus dem Shelly.
 - Das ioBroker-Skript ist geändert – bitte in der App unter System neu installieren.
