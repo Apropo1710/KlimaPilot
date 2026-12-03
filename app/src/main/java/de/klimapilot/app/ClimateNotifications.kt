@@ -65,6 +65,8 @@ internal enum class HintKind(val pref: String, val label: String, val repeatDail
     /** One-off event: shown once. */
     SCHEDULE("notify_schedule", "Zeitplan fehlgeschlagen", false),
     OFFLINE("notify_offline", "Anlage länger nicht erreichbar", true),
+    /** Raumthermometer: Batterie unter 20 % oder länger als 3 Stunden keine Meldung (seit 0.5.109). */
+    THERMOMETER("notify_thermometer", "Raumthermometer (Batterie, keine Meldung)", true),
 }
 
 /**
@@ -180,6 +182,8 @@ internal data class HintSnapshot(
     val filter: FilterConfig,
     val schedules: List<ClimateSchedule>,
     val status: Map<String, ScheduleRun>,
+    /** Raumthermometer je airconId aus roomTemp.model. */
+    val sensors: Map<String, RoomSensorReading> = emptyMap(),
 )
 
 internal class HintWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -219,12 +223,19 @@ internal class HintWorker(context: Context, params: WorkerParameters) : Coroutin
                     socket.emit("getState", FilterIoBroker.CONFIG_ID, IoBrokerAck { filterArgs ->
                         socket.emit("getState", ScheduleIoBroker.CONFIG_ID, IoBrokerAck { configArgs ->
                             socket.emit("getState", ScheduleIoBroker.STATUS_ID, IoBrokerAck { statusArgs ->
+                              socket.emit("getState", RoomTempIoBroker.MODEL_ID, IoBrokerAck { modelArgs ->
+                                val modelUnits = json(modelArgs)?.optJSONObject("units")
+                                val sensors = modelUnits?.keys()?.asSequence()?.mapNotNull { id ->
+                                    modelUnits.optJSONObject(id)?.let { RoomTempModel.parse(it, 0L).sensor }?.let { id to it }
+                                }?.toMap().orEmpty()
                                 finish(HintSnapshot(
                                     units = units,
                                     filter = FilterConfig.fromJson(json(filterArgs)),
                                     schedules = ScheduleJson.configFromJson(json(configArgs)).let { (enabled, items) -> if (enabled) items else emptyList() },
                                     status = ScheduleJson.statusFromJson(json(statusArgs)),
+                                    sensors = sensors,
                                 ))
+                              })
                             })
                         })
                     })
@@ -241,6 +252,7 @@ internal data class HintFinding(val kind: HintKind, val key: String, val title: 
 /** Decides what is worth a notification; pure, so it can be tested. */
 internal object HintRules {
     private const val OFFLINE_AFTER_MS = 60 * 60_000L
+    private const val SENSOR_SILENT_MS = 3 * 3600_000L
     /** Weekly schedules are retried for 10 minutes; only then a failure is final. */
     private const val RETRY_WINDOW_MS = 11 * 60_000L
 
@@ -263,6 +275,22 @@ internal object HintRules {
                     HintKind.OFFLINE, "offline:${unit.airconId}:${unit.lastPollAt}",
                     "$room nicht erreichbar",
                     "Die Klimaanlage $room ist seit %02d:%02d Uhr im Heimnetz nicht erreichbar.".format(since.hour, since.minute)
+                )
+            }
+        }
+        s.sensors.forEach { (airconId, sensor) ->
+            val room = names[airconId] ?: "Raum"
+            if (sensor.batteryLow) result += HintFinding(
+                HintKind.THERMOMETER, "thermo-battery:$airconId",
+                "Batterie Raumthermometer $room",
+                "Die Batterie des Raumthermometers $room steht bei ${sensor.battery} %. Bitte bald wechseln (Alkali-AA)."
+            )
+            if (sensor.atMillis > 0 && now - sensor.atMillis > SENSOR_SILENT_MS) {
+                val since = Instant.ofEpochMilli(sensor.atMillis).atZone(ZoneId.systemDefault())
+                result += HintFinding(
+                    HintKind.THERMOMETER, "thermo-silent:$airconId:${sensor.atMillis}",
+                    "Raumthermometer $room meldet sich nicht",
+                    "Das Raumthermometer $room hat sich seit %02d:%02d Uhr nicht mehr gemeldet. Angezeigt wird solange der gelernte Wert.".format(since.hour, since.minute)
                 )
             }
         }

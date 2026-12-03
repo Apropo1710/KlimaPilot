@@ -37,4 +37,15 @@ class HintRulesTest {
         val final = mapOf("s1" to ScheduleRun("2026-11-21T20:30", "2026-11-21T19:40:00Z", false, "timeout"))
         assertEquals(listOf("schedule:s1:2026-11-21T20:30"), HintRules.findings(snapshot(listOf(unit()), listOf(item), final), now).filter { it.kind == HintKind.SCHEDULE }.map { it.key })
     }
+
+    @Test
+    fun thermometerBatteryAndSilence() {
+        val ok = RoomSensorReading("shelly.0.x.Temperature0.Celsius", 19.0, now - 30 * 60_000L, 80, 0.5)
+        val low = ok.copy(battery = 15)
+        val silent = ok.copy(atMillis = now - 4 * 3600_000L)
+        fun kinds(r: RoomSensorReading) = HintRules.findings(HintSnapshot(listOf(unit()), FilterConfig(), emptyList(), emptyMap(), mapOf("a1" to r)), now).map { it.key }
+        assertTrue(kinds(ok).isEmpty())
+        assertEquals(listOf("thermo-battery:a1"), kinds(low))
+        assertEquals(listOf("thermo-silent:a1:${silent.atMillis}"), kinds(silent))
+    }
 }

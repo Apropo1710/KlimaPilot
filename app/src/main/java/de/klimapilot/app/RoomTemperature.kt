@@ -41,6 +41,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class RoomTempLastSample(val id: String, val atMillis: Long, val thermo: Double, val raw: Double)
 internal data class RoomTempInputResult(val id: String, val ok: Boolean, val message: String)
 
+/** Ein Shelly-Temperaturdatenpunkt zur Auswahl. */
+internal data class RoomSensorOption(val id: String, val name: String, val temp: Double?)
+
 /** Raumthermometer (Shelly) einer Anlage, wie es das Skript zuletzt gelesen hat (seit 0.5.108). */
 internal data class RoomSensorReading(val id: String, val temp: Double, val atMillis: Long, val battery: Int?, val threshold: Double?) {
     /** Zuletzt innerhalb von 2 h 15 min gemeldet – der Shelly meldet spätestens alle 2 h. */
@@ -217,7 +220,52 @@ internal class RoomTempIoBroker {
             })
         }
 
+    /**
+     * Raumthermometer zum Zuordnen: alle Shelly-Temperaturen (Datenpunkt, Gerätename, Wert) und die
+     * gespeicherte Zuordnung airconId → Datenpunkt ("" bzw. fehlend = automatisch, "-" = keines).
+     */
+    fun loadSensors(address: String, callback: (Pair<List<RoomSensorOption>, Map<String, String>>?, String?) -> Unit) =
+        session<Pair<List<RoomSensorOption>, Map<String, String>>>(address, callback) { socket, finish ->
+            socket.emit("getStates", "shelly.*.Temperature0.Celsius", IoBrokerAck { statesArgs ->
+                val states = statesArgs.getOrNull(1) as? JSONObject ?: JSONObject()
+                socket.emit("getForeignObjects", "shelly.*", "device", IoBrokerAck { objectArgs ->
+                    val objects = objectArgs.getOrNull(1) as? JSONObject ?: JSONObject()
+                    val options = states.keys().asSequence().map { id ->
+                        val device = id.split('.').take(3).joinToString(".")
+                        val common = objects.optJSONObject(device)?.optJSONObject("common")
+                        val name = common?.optJSONObject("name")?.let { it.optString("de").ifBlank { it.optString("en") } }
+                            ?: common?.optString("name").orEmpty()
+                        val temp = states.optJSONObject(id)?.optDouble("val")?.takeIf { !it.isNaN() }
+                        RoomSensorOption(id, name.ifBlank { device.substringAfterLast('.') }, temp)
+                    }.sortedBy { it.name.lowercase() }.toList()
+                    socket.emit("getState", SENSORS_ID, IoBrokerAck { mapArgs ->
+                        val raw = (mapArgs.getOrNull(1) as? JSONObject)?.opt("val") as? String
+                        val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+                        finish(options to json.keys().asSequence().associateWith { json.optString(it) }, null)
+                    })
+                })
+            })
+        }
+
+    /** Speichert die Zuordnung; das Skript liest sie bei jeder 5-min-Abfrage. */
+    fun saveSensors(address: String, map: Map<String, String>, callback: (Boolean?, String?) -> Unit) =
+        session<Boolean>(address, callback) { socket, finish ->
+            val definition = JSONObject().put("type", "state")
+                .put("common", JSONObject().put("name", "KlimaPilot – Raumthermometer je Anlage (airconId → Datenpunkt; leer = automatisch nach Raumname)")
+                    .put("type", "string").put("role", "json").put("read", true).put("write", true))
+                .put("native", JSONObject())
+            socket.emit("setObject", SENSORS_ID, definition, IoBrokerAck { objectArgs ->
+                if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Zuordnung konnte nicht gespeichert werden."); return@IoBrokerAck }
+                val json = JSONObject().apply { map.filterValues { it.isNotBlank() }.forEach { (k, v) -> put(k, v) } }
+                socket.emit("setState", SENSORS_ID, JSONObject().put("val", json.toString()).put("ack", true), IoBrokerAck { stateArgs ->
+                    if (stateArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) finish(null, "Zuordnung konnte nicht gespeichert werden.")
+                    else finish(true, null)
+                })
+            })
+        }
+
     companion object {
+        const val SENSORS_ID = "0_userdata.0.KlimaPilot.roomTemp.sensors"
         const val PROBE_ID = "0_userdata.0.KlimaPilot.roomTemp.probe"
         const val PROBE_RESULT_ID = "0_userdata.0.KlimaPilot.roomTemp.probeResult"
         const val INPUT_ID = "0_userdata.0.KlimaPilot.roomTemp.input"
@@ -347,6 +395,8 @@ internal class RoomTempUi(
     val clearStatus: () -> Unit,
     val submit: (airconId: String, thermometer: Double, raw: Double) -> Unit,
     val delete: (airconId: String, sampleId: String) -> Unit,
+    /** Admin hat „Gelernten Wert zum Vergleich zeigen“ eingeschaltet. */
+    val compare: Boolean = false,
 )
 
 /** "175" → 17.5, "17" → 17.0; anything outside 5–40 °C → null. */

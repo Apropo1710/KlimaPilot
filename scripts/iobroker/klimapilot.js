@@ -990,6 +990,8 @@ async function roomAllSamples(airconId) {
 async function roomSensorId(unit) {
     await ensureJsonState(ROOM_SENSORS_ID, 'KlimaPilot – Raumthermometer je Anlage (airconId → Datenpunkt; leer = automatisch nach Raumname)', {});
     const map = await readJson(ROOM_SENSORS_ID) || {};
+    // "-" = bewusst kein Raumthermometer (in der App „Keines“).
+    if (map[unit.airconId] === '-') return null;
     if (typeof map[unit.airconId] === 'string' && map[unit.airconId]) return map[unit.airconId];
     const words = [unit.room, ...(String(unit.name || '').split(/\s+/))]
         .map(w => String(w || '').trim().toLowerCase()).filter(w => w.length >= 4 && w !== 'klimaanlage');

@@ -879,6 +879,7 @@ private fun KlimaPilotApp(appVersion: String) {
                         roomTempRefresh++
                     }
                 },
+                compare = currentAccount?.role == KlimaPilotAccount.ADMIN && RoomThermometerSettings.compare(context),
                 delete = { airconId, sampleId ->
                     val id = "${System.currentTimeMillis()}-${(1000..9999).random()}"
                     roomTempSentId = id
@@ -1446,6 +1447,11 @@ private fun TemperatureCard(
                 ) {
                     Text("INNEN", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(shownIndoor?.let { String.format(Locale.GERMANY, "%.1f°", it) } ?: "—", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    // Vergleich (nur Admin, in den Einstellungen schaltbar): was ohne Shelly angezeigt würde.
+                    if (roomTemp?.compare == true && sensorNow != null && learned != null) state?.indoorTemp?.let { raw ->
+                        val fromLearning = raw - learned
+                        Text(String.format(Locale.GERMANY, "gelernt %.1f° (%+.1f)", fromLearning, fromLearning - sensorNow.temp), color = Muted, fontSize = 9.sp)
+                    }
                 }
                 if (showRoomTemp) RoomTempDialog(
                     raw = state?.indoorTemp,
@@ -1696,6 +1702,7 @@ private fun SettingsScreen(
     }
     var accountExpanded by remember { mutableStateOf(false) }
     var fontSizeExpanded by remember { mutableStateOf(false) }
+    var thermometersExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
@@ -1723,7 +1730,7 @@ private fun SettingsScreen(
         val (tileOrder, reorder) = rememberTileGroup(SettingsTileOrder)
         var filterExpanded by remember { mutableStateOf(false) }
         var notificationsExpanded by remember { mutableStateOf(false) }
-        val adminOnly = setOf("rooms", "profiles", "schedules")
+        val adminOnly = setOf("rooms", "profiles", "schedules", "thermometers")
         val visibleTiles = tileOrder.filter { isAdmin || it !in adminOnly }
         visibleTiles.forEach { tile ->
             key(tile) {
@@ -1820,6 +1827,7 @@ private fun SettingsScreen(
                         // For every account: each phone decides on its own notifications; filter state is shared.
                         "filter" -> FilterSettingsCard(energyUnits, expanded = filterExpanded, onExpandedChange = { filterExpanded = it }, onChanged = onFilterChanged)
                         "notifications" -> NotificationSettingsCard(expanded = notificationsExpanded, onExpandedChange = { notificationsExpanded = it })
+                        "thermometers" -> RoomThermometerSettingsCard(energyUnits, expanded = thermometersExpanded, onExpandedChange = { thermometersExpanded = it })
                         "system" -> SystemSettingsCard(isAdmin)
                         "update" -> GithubUpdateCard(appVersion)
                         "changelog" -> ChangelogCard()

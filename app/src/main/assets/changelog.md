@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.109 – 03.12.2026
+- Neue Einstellungskachel „Raumthermometer“ (nur Administrator): Shelly je Klimaanlage auswählen – automatisch nach Raumname, ein bestimmter Shelly oder keiner.
+- Dort schaltbar: „Gelernten Wert zum Vergleich zeigen“ (Standard aus). Unter „Innen“ steht dann klein, was ohne Shelly angezeigt würde, und die Differenz.
+- Neue Benachrichtigung „Raumthermometer“: Batterie unter 20 % oder länger als 3 Stunden keine Meldung. Wie die anderen Benachrichtigungen einzeln abschaltbar.
+
 ## 0.5.108 – 03.12.2026
 - Raumthermometer (Shelly H&T): Meldet sich im Raum ein Shelly, zeigt „Innen“ dessen echten Wert. Hat er sich länger als gut 2 Stunden nicht gemeldet, gilt wieder der gelernte Wert.
 - Das ioBroker-Skript lernt jetzt selbst aus dem Shelly: Bei jeder ohnehin laufenden 5-Minuten-Abfrage wird der Fühler der Anlage mit dem letzten Shelly-Wert gepaart – keine zusätzlichen Abfragen an die Anlagen. Die eingetragenen Werte bleiben getrennt erhalten.
