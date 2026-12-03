@@ -1,13 +1,13 @@
 <!-- AUTO-PRODUCTION-STATUS:START -->
 ## Automatisch gepflegter Produktionsstatus
 
-- Quellcommit des APK-Builds: 6f17d377fda15d4db90ecb75b36a6af7a27f7c51
-- App-Version / versionCode: **0.5.110 / 240**
-- Build-Zeit: 2026-12-03 13:38:07 UTC
+- Quellcommit des APK-Builds: 93288d116d92cb612fa8e4c9cc4387cdd284739f
+- App-Version / versionCode: **0.5.111 / 241**
+- Build-Zeit: 2026-12-03 14:00:06 UTC
 - APK-Dateiname: **KlimaPilot.apk**
 - APK-Signaturprüfung: erfolgreich (apksigner verify --print-certs)
 - Build-Artefakt: kein Actions-Artefakt; APK wird im GitHub-Release latest veröffentlicht
-- APK-SHA-256: 6c201d2396425ba804991d7d8276912a4314bcb33b081eb4949fbc0db21159f2
+- APK-SHA-256: ebe6f3bb31198af64ee37d4e434ea2eaa66be71efa50d8b128a12f56bb49a157
 - GitHub-Release: **erfolgreich veröffentlicht**; Asset KlimaPilot.apk wurde aktualisiert.
 - Smartphone-Test: **nicht durch CI geprüft**; nur separat bestätigte Nutzerberichte gelten als Gerätetest.
 - Updater: abgeschlossen und vom Nutzer bestätigt; Installer-Code wird durch diese Dokumentationspflege nicht verändert.
@@ -80,6 +80,7 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 - 0.5.55: Schalter in Blau; lange Texte in `KlimaPilotAlertDialog` scrollen innerhalb des Dialogs, Dialog hält Abstand zu Status- und Navigationsleiste.
 - 0.5.62: Sperrt das WLAN-Modul die Steuerung nach einem Befehl eines anderen Geräts (Handy, Fernbedienung, Skript) für bis zu 10 s, wartet die App die Sperre ab und sendet den Befehl einmal erneut, statt sofort „wird gerade von einem anderen Gerät gesteuert“ zu melden (Anlass: Diagnose 24.11. 00:45 und 06:35 Schlafzimmer; vorher Wartezeit 0). Längere Sperren melden weiterhin den Fehler. Nicht am Gerät bestätigt.
 - 0.5.57: Entfernt als tote Reste: `WfRacConnectionCard` (alte Verbindungskachel mit Geräteinfo, nirgends mehr angezeigt) und die nur dort genutzte `WfRacConnectionRepository`.
+- 0.5.111 (03.12.2026): Befund: Handwerte Schlafzimmer (Wecker als Thermometer) ungenau – gelernt 19,8 °C bei Shelly 18,4 °C. Lösung auf Nutzerwunsch: Handwerte löschen statt abwerten. `roomTemp.input` `deleteAllHand` leert die Handliste der Anlage und setzt `cleared[airconId]` (ISO) in `roomTemp.samples`; `restore` übernimmt danach nur Werte mit `at` nach diesem Zeitpunkt (Sicherung auf Frau-Handy u. a.). App: Knopf im Raumtemperatur-Dialog nur für Admin und nur wenn Hand- und Shelly-Werte vorhanden, mit Bestätigung; `RoomTempBackup.forgetAll`. Empfehlung an Nutzer: erst löschen, wenn die Shelly-Paare die Lagen gefüllt haben (ein paar Tage).
 - 0.5.110 (03.12.2026): Nutzerwunsch (Meldeschwelle Shelly im Batteriebetrieb min. 0,5 °C, langsames Abkühlen → Wert steht lange): `roomFit` gewichtet jetzt. `roomSampleWeight`: Handwerte 1, Shelly-Paare 1 bis 10 min Alter, danach 10 min/Alter, min. 0,2. `ridgeFit`/`crossValidate` mit optionalem Gewichtsvektor (gewichtete Mittel, gewichtete Fehler). Anzeige unverändert (Nutzer wollte keine Schätzung zwischen den Meldungen, Option bleibt: Fühleränderung seit letzter Shelly-Meldung, gedeckelt auf ±0,5 °C). Alternative für feinere Werte: Shelly per USB-C versorgen.
 - 0.5.109 (03.12.2026): Rest von Punkt 9. Einstellungskachel „Raumthermometer“ (`thermometers`, nur Admin, zugeklappt, `RoomThermometers.kt`): Zuordnung je Anlage per Auswahl (automatisch / Shelly / keines `"-"`), schreibt `roomTemp.sensors`; Liste aus `getStates shelly.*.Temperature0.Celsius` + `getForeignObjects shelly.* device`. Schalter „Gelernten Wert zum Vergleich zeigen“ (Pref `room_compare`, Standard aus, nur Admin) → unter „Innen“ klein „gelernt x,x° (±d)“. Benachrichtigung `HintKind.THERMOMETER` (Batterie < 20 %, > 3 h keine Meldung) aus `roomTemp.model` im 2-h-Hintergrundcheck. Beide Shellys in ioBroker (Schlafzimmer „H&T Gen3 Schlafzimmer“, 192.168.178.36, seit 03.12. mittags).
 - 0.5.108 (03.12.2026): Shelly-Raumthermometer, erster Schritt von Punkt 9 der nächsten Schritte. Skript: `roomSensorObserve` in `pollEnergy` (nur die ohnehin laufende 5-min-Abfrage), Zuordnung über `roomTemp.sensors` oder automatisch (Shelly-Gerätename enthält Raum/Anlagenname, `shelly.*.Temperature0.Celsius`), Paar nur wenn Shelly-Wert ≤ 2 h 15 min alt, kein Abtauen, Plausibilität wie Handwerte, gleiche Lage/gleicher Wert wird nicht doppelt gespeichert. Paare in `roomTemp.sensorSamples` (Feld `age` = Alter des Shelly-Werts, `thr` = Meldeschwelle), bis 300 je Lage, Ausdünnen nach Nähe zu Nachbarn (Außentemp., Fühler, Abweichung, Zeit) mit Vorzug für frische Shelly-Werte. `roomFit` lernt aus Hand- und Shelly-Werten zusammen. `roomShownTemp` (Temperaturverlauf) nimmt den Shelly-Wert, solange frisch. App: „Innen“ zeigt den Shelly-Wert, wenn frisch; Dialog zeigt Wert/Alter/Batterie, Warnung < 20 %. Büro-Shelly: `shellyhtg3#b81f3f5dd408#1` (Meldeschwelle am Gerät minimal 0,5 °C). Schlafzimmer-Shelly meldet sich noch nicht per MQTT. Offen aus Punkt 9: App-Zuordnung in den Admin-Einstellungen, Benachrichtigung bei Batterie/Funkstille, Vergleichsanzeige gelernt vs. Shelly.

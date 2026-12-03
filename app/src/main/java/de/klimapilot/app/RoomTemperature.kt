@@ -295,7 +295,10 @@ internal fun RoomTempDialog(
     onDeleteLast: (String) -> Unit,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
+    /** Admin: alle eingetragenen Werte löschen (nur angeboten, wenn ein Raumthermometer mitlernt). */
+    onDeleteAllHand: (() -> Unit)? = null,
 ) {
+    var confirmAll by remember { mutableStateOf(false) }
     // Asks ioBroker right away instead of waiting for the next minute's query.
     LaunchedEffect(Unit) { onOpen() }
     // Digits only (number pad without searching for the comma): "175" = 17,5 °C, "17" = 17 °C.
@@ -375,9 +378,27 @@ internal fun RoomTempDialog(
                         TextButton(onClick = { onDeleteLast(last.id) }, enabled = ioBrokerReachable) { Text("Löschen", color = DialogMuted, fontSize = 12.sp) }
                     }
                 }
+                if (onDeleteAllHand != null && model != null && model.handSamples > 0 && model.sensorSamples > 0) {
+                    TextButton(onClick = { confirmAll = true }, enabled = ioBrokerReachable) {
+                        Text("Alle ${model.handSamples} eingetragenen Werte löschen", color = DialogMuted, fontSize = 12.sp)
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen", color = DialogBlue) } }
+    )
+    if (confirmAll && onDeleteAllHand != null) KlimaPilotAlertDialog(
+        onDismissRequest = { confirmAll = false },
+        title = { Text("Eingetragene Werte löschen?", color = DialogText) },
+        text = {
+            Text(
+                "Alle ${model?.handSamples ?: 0} von Hand eingetragenen Messwerte dieser Klimaanlage werden gelöscht – in ioBroker und in den Sicherungen auf den Handys. " +
+                    "Danach lernt KlimaPilot nur noch aus dem Raumthermometer. Die Werte vom Raumthermometer bleiben erhalten.",
+                color = DialogText
+            )
+        },
+        confirmButton = { TextButton(onClick = { confirmAll = false; onDeleteAllHand() }) { Text("Löschen", color = Color(0xFFB3261E)) } },
+        dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Abbrechen", color = DialogBlue) } }
     )
 }
 
@@ -395,6 +416,8 @@ internal class RoomTempUi(
     val clearStatus: () -> Unit,
     val submit: (airconId: String, thermometer: Double, raw: Double) -> Unit,
     val delete: (airconId: String, sampleId: String) -> Unit,
+    /** Alle Handwerte einer Anlage löschen; null = nicht erlaubt (kein Admin). */
+    val deleteAllHand: ((airconId: String) -> Unit)? = null,
     /** Admin hat „Gelernten Wert zum Vergleich zeigen“ eingeschaltet. */
     val compare: Boolean = false,
 )
@@ -493,6 +516,13 @@ internal object RoomTempBackup {
                 }
             }
         }
+    }
+
+    /** All hand readings of a unit deleted: the copy forgets them too. */
+    fun forgetAll(context: Context, airconId: String) {
+        val backup = read(context)
+        backup.remove(airconId)
+        write(context, backup)
     }
 
     /** A reading deleted in the app must not come back from the copy. */

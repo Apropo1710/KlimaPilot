@@ -925,7 +925,10 @@ async function roomInput(text) {
     const result = { id: input.id || '', at: new Date().toISOString(), ok: false, message: '' };
     if (Array.isArray(input.restore)) {
         // Wiederherstellung aus der Sicherung eines Handys – nur wenn ioBroker für die Anlage keine Werte mehr hat.
-        const valid = input.restore.filter(x => x && typeof x.id === 'string' && typeof x.thermo === 'number' && typeof x.raw === 'number' && x.f && typeof x.f === 'object');
+        // Seit 0.5.111: Werte von vor „Alle eingetragenen Werte löschen“ kommen aus keiner Handy-Sicherung zurück.
+        const clearedAt = data.cleared && data.cleared[input.airconId] ? Date.parse(data.cleared[input.airconId]) : 0;
+        const valid = input.restore.filter(x => x && typeof x.id === 'string' && typeof x.thermo === 'number' && typeof x.raw === 'number' && x.f && typeof x.f === 'object'
+            && !(clearedAt && !(Date.parse(x.at) > clearedAt)));
         if (list.length > 0) result.message = 'Es sind bereits Messwerte vorhanden – nichts wiederhergestellt.';
         else if (!valid.length) result.message = 'Sicherung enthält keine gültigen Messwerte.';
         else {
@@ -934,6 +937,14 @@ async function roomInput(text) {
             result.message = `${valid.length} Messwerte aus der Sicherung wiederhergestellt.`;
             eventLog(input.airconId, `Raumtemperatur: ${valid.length} Messwerte aus der Sicherung eines Handys wiederhergestellt`);
         }
+    } else if (input.deleteAllHand) {
+        const count = list.length;
+        data.units[input.airconId] = [];
+        data.cleared = data.cleared && typeof data.cleared === 'object' ? data.cleared : {};
+        data.cleared[input.airconId] = new Date().toISOString();
+        result.ok = true;
+        result.message = `${count} eingetragene Messwerte gelöscht – gelernt wird jetzt aus dem Raumthermometer.`;
+        eventLog(input.airconId, `Raumtemperatur: alle ${count} eingetragenen Messwerte gelöscht`);
     } else if (input.delete) {
         const before = list.length;
         data.units[input.airconId] = list.filter(s => s.id !== input.delete);
