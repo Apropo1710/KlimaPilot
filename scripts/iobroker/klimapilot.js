@@ -89,7 +89,7 @@ function firmwareIsV2(modelNrRaw, wireless, mcu) {
     return m !== null && ((m >= 140 && m <= 199) || (m >= 220 && m <= 299));
 }
 
-function post(scheme, host, command, contents, v2Id) {
+function post(scheme, host, command, contents, v2Id, trace) {
     const envelope = {
         apiVer: v2Id ? '2.0' : '1.0',
         command,
@@ -100,6 +100,7 @@ function post(scheme, host, command, contents, v2Id) {
     if (v2Id && command === 'setAirconStat') envelope.opemode = 0;
     envelope.contents = contents;
     const body = JSON.stringify(envelope);
+    if (trace) { trace.body = body; trace.start = Date.now(); trace.data = ''; trace.status = null; }
     const lib = scheme === 'HTTPS' ? https : http;
     return new Promise((resolve, reject) => {
         const req = lib.request({
@@ -109,7 +110,8 @@ function post(scheme, host, command, contents, v2Id) {
             rejectUnauthorized: false, // Das Modul hat ein selbst ausgestelltes Zertifikat.
         }, res => {
             let data = '';
-            res.on('data', chunk => data += chunk);
+            if (trace) trace.status = res.statusCode;
+            res.on('data', chunk => { data += chunk; if (trace) trace.data = data; });
             res.on('end', () => {
                 let json;
                 try { json = JSON.parse(data); } catch (e) { reject(new Error(`Ungültige Antwort: ${e.message}`)); return; }
@@ -140,6 +142,37 @@ async function request(unit, command, contents) {
     try { return await requestNow(unit, command, contents); } finally { lastRequestAt[unit.airconId] = Date.now(); }
 }
 
+/**
+ * „Befehle im Detail mitschreiben“ (seit 0.5.112, Schalter in der App, diagnostics.config.raw): jeder
+ * Schreibbefehl und jeder Fehler mit gesendetem JSON, Verfahren, Dauer bis Antwort/Abbruch, HTTP-Status und
+ * Antwort roh ins Diagnoseprotokoll. Nur Mitschrift – keine zusätzliche Anfrage an die Anlage.
+ */
+let rawConfig = { at: 0, on: false };
+async function rawLogOn() {
+    if (Date.now() - rawConfig.at < 60000) return rawConfig.on;
+    let on = false;
+    try { on = existsObject(DIAG_CONFIG_ID) && (await readJson(DIAG_CONFIG_ID) || {}).raw === true; } catch (e) { on = false; }
+    rawConfig = { at: Date.now(), on };
+    return on;
+}
+
+function rawLog(unit, command, scheme, trace, error) {
+    (async () => {
+        if (!(await rawLogOn())) return;
+        const ms = trace.start ? Date.now() - trace.start : null;
+        const shorten = (text, max) => { const t = String(text || ''); return t.length > max ? `${t.slice(0, max)}… (${t.length} Zeichen)` : t; };
+        const parts = [
+            `${command} über ${scheme}`,
+            ms !== null ? `${ms} ms` : '',
+            trace.status !== null && trace.status !== undefined ? `HTTP ${trace.status}` : 'keine HTTP-Antwort',
+            error ? `Fehler: ${error.message}${error.code ? ` [${error.code}]` : ''}` : 'ok',
+            `gesendet: ${shorten(trace.body, 600)}`,
+            `empfangen: ${trace.data ? shorten(trace.data, 600) : '(nichts)'}`,
+        ].filter(Boolean);
+        await diagLog(unit.name || unit.airconId, 'Rohdaten', parts.join(' · '));
+    })().catch(() => {});
+}
+
 async function requestNow(unit, command, contents) {
     // Unter V2 vor dem ersten Schreibbefehl einmal in V2-Form anmelden (Referenz: „register once in that
     // format“) – 033/222 hat am 02.12. Schreibbefehle ohne Anmeldung mit „socket hang up“ abgebrochen.
@@ -152,12 +185,16 @@ async function requestNow(unit, command, contents) {
     const first = schemes[unit.airconId] || unit.scheme || 'HTTP';
     const order = first === 'HTTPS' ? ['HTTPS', 'HTTP'] : ['HTTP', 'HTTPS'];
     let lastError;
+    const writing = command !== 'getAirconStat';
     for (const scheme of order) {
+        const trace = {};
         try {
-            const result = await post(scheme, unit.host, command, contents, v2Id);
+            const result = await post(scheme, unit.host, command, contents, v2Id, trace);
             schemes[unit.airconId] = scheme;
+            if (writing) rawLog(unit, command, scheme, trace, null);
             return result;
         } catch (e) {
+            rawLog(unit, command, scheme, trace, e);
             if (e.refused) { schemes[unit.airconId] = scheme; throw e; } // Verfahren stimmt, das Modul lehnt ab.
             lastError = e;
         }

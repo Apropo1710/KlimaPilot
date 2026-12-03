@@ -253,8 +253,9 @@ internal class DiagnosticsIoBroker {
     }
 
     /** Verbindungsprotokoll und Ereignisprotokoll an/aus – gemeinsam in der Diagnose-Konfiguration. */
-    fun setConfig(address: String, enabled: Boolean, events: Boolean, callback: (Result?, String?) -> Unit) = session(address, callback) { socket, finish ->
-        val value = JSONObject().put("enabled", enabled).put("events", events).put("updatedAt", System.currentTimeMillis())
+    fun setConfig(address: String, enabled: Boolean, events: Boolean, raw: Boolean, callback: (Result?, String?) -> Unit) = session(address, callback) { socket, finish ->
+        // raw (seit 0.5.112): auch das Skript schreibt Schreibbefehle der Zeitpläne im Detail mit.
+        val value = JSONObject().put("enabled", enabled).put("events", events).put("raw", raw).put("updatedAt", System.currentTimeMillis())
         write(socket, CONFIG_ID, "KlimaPilot – Diagnose an/aus (wird von KlimaPilot geschrieben)", value) { ok ->
             if (!ok) finish(null, "Diagnose konnte in ioBroker nicht gespeichert werden.") else read(socket) { finish(it, null) }
         }
@@ -293,7 +294,7 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
     // Beide Schalter liegen in derselben Konfiguration in ioBroker.
     fun saveConfig() {
         status = "Wird gespeichert …"
-        io.setConfig(address, on, eventsOn) { result, error ->
+        io.setConfig(address, on, eventsOn, rawOn) { result, error ->
             if (result != null) { remote = result.entries; status = "" } else status = error.orEmpty()
         }
     }
@@ -405,6 +406,7 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                                                 Switch(rawOn, { value ->
                                                     rawOn = value
                                                     AppDiagnostics.rawEnabled = value
+                                                    saveConfig()
                                                     refresh++
                                                 }, colors = blueSwitchColors())
                                             }
@@ -575,8 +577,9 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
             text = {
                 Text(
                     "Schreibt bei jedem Befehl an eine Anlage und bei jeder fehlgeschlagenen Anfrage mit, was die App gesendet " +
-                        "und was die Anlage geantwortet hat – auch unlesbare Antworten als Hex. Nur auf diesem Smartphone, " +
-                        "erscheint im Verbindungsprotokoll. Zum Auswerten „Kopieren“ und mir schicken; danach wieder abschalten."
+                        "und was die Anlage geantwortet hat – auch unlesbare Antworten als Hex. Das ioBroker-Skript schreibt dann ebenso seine " +
+                        "Schreibbefehle (Zeitpläne) mit, mit Dauer bis zur Antwort oder zum Abbruch. Keine zusätzlichen Anfragen an die Anlagen. " +
+                        "Erscheint im Verbindungsprotokoll. Zum Auswerten „Kopieren“ und mir schicken; danach wieder abschalten."
                 )
             }
         )

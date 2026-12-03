@@ -239,7 +239,7 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 { "enabled": true, "events": true, "updatedAt": 1795251000000 }
 ```
 
-`events` (seit 0.5.105, fehlt = `true`): Ereignisprotokoll an/aus – ist es `false`, schreibt das Skript nichts mehr nach `events.log` und die Smartphones nichts mehr in ihr eigenes Ereignisprotokoll. Ist die Diagnose an, wertet das Skript bei jeder 5-min-Abfrage die Erreichbarkeit aller Anlagen aus `energy.config` aus (seit 0.5.78; vorher eigene Minutenabfrage). Die App übernimmt den Schalter beim Start.
+`raw` (seit 0.5.112, fehlt = `false`): „Befehle im Detail mitschreiben“ – das Skript trägt jeden Schreibbefehl und jeden Fehler (gesendetes JSON, Verfahren, Dauer, HTTP-Status, Antwort roh, gekürzt auf 600 Zeichen) als Ereignis „Rohdaten“ in `diagnostics.log` ein; keine zusätzlichen Anfragen. `events` (seit 0.5.105, fehlt = `true`): Ereignisprotokoll an/aus – ist es `false`, schreibt das Skript nichts mehr nach `events.log` und die Smartphones nichts mehr in ihr eigenes Ereignisprotokoll. Ist die Diagnose an, wertet das Skript bei jeder 5-min-Abfrage die Erreichbarkeit aller Anlagen aus `energy.config` aus (seit 0.5.78; vorher eigene Minutenabfrage). Die App übernimmt den Schalter beim Start.
 
 ### `diagnostics.log` – Diagnoseprotokoll (lesen; leeren erlaubt)
 

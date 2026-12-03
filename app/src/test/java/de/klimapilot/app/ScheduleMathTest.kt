@@ -112,4 +112,12 @@ class ScheduleMathTest {
         val once = ClimateSchedule(id = "o", airconId = "a", kind = "once", at = at, action = "on")
         assertEquals("n", ScheduleMath.sameTimeConflict(once, listOf(night))?.id)
     }
+
+    @Test
+    fun attemptTimeFormatsIsoAndIgnoresGarbage() {
+        val iso = java.time.LocalDateTime.of(2026, 12, 2, 20, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toString()
+        assertEquals(" am 02.12. 20:00", ScheduleMath.attemptTime(iso))
+        assertEquals("", ScheduleMath.attemptTime(null))
+        assertEquals("", ScheduleMath.attemptTime("kaputt"))
+    }
 }
