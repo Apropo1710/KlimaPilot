@@ -138,7 +138,7 @@ async function request(unit, command, contents) {
 }
 
 /**
- * „Befehle im Detail mitschreiben“ (seit 0.5.112, Schalter in der App, diagnostics.config.raw): jeder
+ * „Befehle im Detail mitschreiben“ (seit 0.5.113, Schalter in der App, diagnostics.config.raw): jeder
  * Schreibbefehl und jeder Fehler mit gesendetem JSON, Verfahren, Dauer bis Antwort/Abbruch, HTTP-Status und
  * Antwort roh ins Diagnoseprotokoll. Nur Mitschrift – keine zusätzliche Anfrage an die Anlage.
  */

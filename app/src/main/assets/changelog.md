@@ -2,12 +2,12 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
-## 0.5.112 – 03.12.2026
-- Popups (z. B. Raumtemperatur): Die Knöpfe unten („Schließen“, „Speichern“ …) liegen nicht mehr hinter der Navigationsleiste. Der Abstand zu Status- und Navigationsleiste wird jetzt gemessen, wie schon bei den Vollbild-Seiten.
-
-## 0.5.112 – 03.12.2026
+## 0.5.113 – 03.12.2026
 - „Befehle im Detail mitschreiben“ gilt jetzt auch für das ioBroker-Skript: Schreibbefehle der Zeitpläne und Fehler werden mit gesendetem Befehl, Dauer bis zur Antwort oder zum Abbruch und der Antwort ins Verbindungsprotokoll geschrieben. Keine zusätzlichen Anfragen an die Anlagen. Anlass: Die Schlafzimmer-Anlage bricht die Antwort beim Schalten öfter ab („socket hang up“), führt den Befehl aber aus.
 - Zeitpläne: Die Fehlermeldung zeigt jetzt, wann der Versuch war („Letzter Versuch am 02.12. 20:00 fehlgeschlagen: …“).
+
+## 0.5.112 – 03.12.2026
+- Popups (z. B. Raumtemperatur): Die Knöpfe unten („Schließen“, „Speichern“ …) liegen nicht mehr hinter der Navigationsleiste. Der Abstand zu Status- und Navigationsleiste wird jetzt gemessen, wie schon bei den Vollbild-Seiten.
 
 ## 0.5.111 – 03.12.2026
 - Raumtemperatur-Dialog (nur Administrator): „Alle eingetragenen Werte löschen“, sobald ein Raumthermometer mitlernt. Mit Rückfrage. Gelöscht wird in ioBroker und in der Sicherung auf dem Handy; aus Sicherungen anderer Handys kommen die alten Werte nicht zurück. Danach lernt KlimaPilot nur noch aus dem Shelly.

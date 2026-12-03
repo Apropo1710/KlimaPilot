@@ -254,7 +254,7 @@ internal class DiagnosticsIoBroker {
 
     /** Verbindungsprotokoll und Ereignisprotokoll an/aus – gemeinsam in der Diagnose-Konfiguration. */
     fun setConfig(address: String, enabled: Boolean, events: Boolean, raw: Boolean, callback: (Result?, String?) -> Unit) = session(address, callback) { socket, finish ->
-        // raw (seit 0.5.112): auch das Skript schreibt Schreibbefehle der Zeitpläne im Detail mit.
+        // raw (seit 0.5.113): auch das Skript schreibt Schreibbefehle der Zeitpläne im Detail mit.
         val value = JSONObject().put("enabled", enabled).put("events", events).put("raw", raw).put("updatedAt", System.currentTimeMillis())
         write(socket, CONFIG_ID, "KlimaPilot – Diagnose an/aus (wird von KlimaPilot geschrieben)", value) { ok ->
             if (!ok) finish(null, "Diagnose konnte in ioBroker nicht gespeichert werden.") else read(socket) { finish(it, null) }
