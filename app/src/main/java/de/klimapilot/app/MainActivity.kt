@@ -880,6 +880,19 @@ private fun KlimaPilotApp(appVersion: String) {
                     }
                 },
                 compare = currentAccount?.role == KlimaPilotAccount.ADMIN && RoomThermometerSettings.compare(context),
+                deleteAllHand = if (currentAccount?.role == KlimaPilotAccount.ADMIN) { airconId ->
+                    val id = "${System.currentTimeMillis()}-${(1000..9999).random()}"
+                    roomTempSentId = id
+                    roomTempStatusOk = null
+                    roomTempStatus = "Wird gelöscht …"
+                    val input = org.json.JSONObject().put("id", id).put("airconId", airconId).put("deleteAllHand", true)
+                    RoomTempBackup.forgetAll(context, airconId)
+                    RoomTempIoBroker().send(prefs.getString("iobroker_server", null).orEmpty(), input) { ok, error ->
+                        if (ok == true) roomTempStatus = "Warte auf Bestätigung vom ioBroker-Skript …"
+                        else { roomTempStatus = "✗ " + (error ?: "Senden fehlgeschlagen."); roomTempStatusOk = false; roomTempSentId = null }
+                        roomTempRefresh++
+                    }
+                } else null,
                 delete = { airconId, sampleId ->
                     val id = "${System.currentTimeMillis()}-${(1000..9999).random()}"
                     roomTempSentId = id
@@ -1464,6 +1477,7 @@ private fun TemperatureCard(
                     statusOk = roomTemp?.statusOk,
                     onSubmit = { thermo -> state?.indoorTemp?.let { raw -> roomTemp?.submit?.invoke(airconId, thermo, raw) } },
                     onDeleteLast = { id -> roomTemp?.delete?.invoke(airconId, id) },
+                    onDeleteAllHand = roomTemp?.deleteAllHand?.let { f -> { f(airconId) } },
                     onDismiss = { showRoomTemp = false; roomTemp?.clearStatus?.invoke() }
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

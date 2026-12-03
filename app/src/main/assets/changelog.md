@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.111 – 03.12.2026
+- Raumtemperatur-Dialog (nur Administrator): „Alle eingetragenen Werte löschen“, sobald ein Raumthermometer mitlernt. Mit Rückfrage. Gelöscht wird in ioBroker und in der Sicherung auf dem Handy; aus Sicherungen anderer Handys kommen die alten Werte nicht zurück. Danach lernt KlimaPilot nur noch aus dem Shelly.
+- Das ioBroker-Skript ist geändert – bitte in der App unter System neu installieren.
+
 ## 0.5.110 – 03.12.2026
 - Lernen aus dem Shelly: Ein Shelly-Wert ist nur direkt nach seiner Meldung genau, danach kann der Raum schon bis knapp 0,5 °C abweichen, ohne dass der Shelly meldet. Paare mit frischem Wert (bis 10 Minuten alt) zählen jetzt voll, ältere schwächer (nach einer Stunde nur noch ein Fünftel). Eingetragene Werte zählen weiter voll.
 - Nur das ioBroker-Skript ist geändert – bitte in der App unter System neu installieren.

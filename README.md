@@ -278,6 +278,7 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 
 - `thermometer`: Wert eines Thermometers im Raum (5–40 °C); `raw`: Fühlerwert der Anlage zum selben Zeitpunkt (fehlt er, nimmt das Skript seinen letzten Wert).
 - Löschen eines gespeicherten Messwerts: `{ "id": "…", "airconId": "…", "delete": "<id des Messwerts>" }`.
+- Löschen aller eingetragenen Messwerte einer Anlage (seit 0.5.111, App: nur Admin, nur wenn ein Raumthermometer mitlernt): `{ "id": "…", "airconId": "…", "deleteAllHand": true }`. Das Skript merkt sich den Zeitpunkt in `roomTemp.samples` unter `cleared`; ältere Werte aus Handy-Sicherungen werden danach nicht mehr wiederhergestellt. Die Shelly-Paare in `roomTemp.sensorSamples` bleiben.
 - Wiederherstellen (seit 0.5.77, von der App aus ihrer Sicherung): `{ "id": "…", "airconId": "…", "restore": [ <Messwerte wie in roomTemp.samples> ] }` – wird nur übernommen, wenn für die Anlage keine Messwerte mehr vorhanden sind.
 - Das Skript übernimmt den Wert nur, wenn es Daten der Anlage aus den letzten 10 min hat und die Abweichung zwischen −5 und +12 °C liegt; das Ergebnis steht danach in `roomTemp.model` → `units.<airconId>.input`.
 
