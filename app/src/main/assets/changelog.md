@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.114 – 03.12.2026
+- Diagnose: „Leeren“ im Ereignisprotokoll leert jetzt auch die Einträge des ioBroker-Skripts. Bisher verschwanden nur die des Handys, und die Liste sah danach unverändert aus.
+- Verbindungs- und Ereignisprotokoll laden beim Aufklappen neu aus ioBroker. Seit die Protokolle eigene aufklappbare Kacheln sind, kamen neue Einträge erst mit „Aktualisieren“.
+
 ## 0.5.113 – 03.12.2026
 - „Befehle im Detail mitschreiben“ gilt jetzt auch für das ioBroker-Skript: Schreibbefehle der Zeitpläne und Fehler werden mit gesendetem Befehl, Dauer bis zur Antwort oder zum Abbruch und der Antwort ins Verbindungsprotokoll geschrieben. Keine zusätzlichen Anfragen an die Anlagen. Anlass: Die Schlafzimmer-Anlage bricht die Antwort beim Schalten öfter ab („socket hang up“), führt den Befehl aber aus.
 - Zeitpläne: Die Fehlermeldung zeigt jetzt, wann der Versuch war („Letzter Versuch am 02.12. 20:00 fehlgeschlagen: …“).
