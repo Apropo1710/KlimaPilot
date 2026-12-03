@@ -1439,7 +1439,9 @@ private fun TemperatureCard(
                 val learned = model?.currentOffset()
                 // The sensor sits high up in the indoor unit and reads too warm; the learned offset applies
                 // when current, otherwise the fixed correction of the device.
-                val shownIndoor = state?.indoorTemp?.let { raw -> raw - (learned ?: heatOffset) }
+                // Raumthermometer (Shelly) zeigt die echte Raumtemperatur, solange es sich meldet; sonst Fühler minus Korrektur.
+                val sensorNow = model?.currentSensor()
+                val shownIndoor = sensorNow?.temp ?: state?.indoorTemp?.let { raw -> raw - (learned ?: heatOffset) }
                 Column(
                     Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = state?.indoorTemp != null) { showRoomTemp = true }.padding(horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)
