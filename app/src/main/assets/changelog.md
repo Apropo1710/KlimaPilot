@@ -2,6 +2,12 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.108 – 03.12.2026
+- Raumthermometer (Shelly H&T): Meldet sich im Raum ein Shelly, zeigt „Innen“ dessen echten Wert. Hat er sich länger als gut 2 Stunden nicht gemeldet, gilt wieder der gelernte Wert.
+- Das ioBroker-Skript lernt jetzt selbst aus dem Shelly: Bei jeder ohnehin laufenden 5-Minuten-Abfrage wird der Fühler der Anlage mit dem letzten Shelly-Wert gepaart – keine zusätzlichen Abfragen an die Anlagen. Die eingetragenen Werte bleiben getrennt erhalten.
+- Der Shelly wird automatisch über den Raumnamen im Gerätenamen gefunden (z. B. „Büro“); sonst lässt er sich in ioBroker unter roomTemp.sensors zuordnen.
+- Im Raumtemperatur-Dialog: Wert, Alter und Batteriestand des Shellys, Warnung unter 20 % Batterie.
+
 ## 0.5.107 – 02.12.2026
 - Schlafzimmer mit neuer Firmware: Die Anlage führt Befehle offenbar aus, schickt aber eine kaputte Antwort. App und ioBroker-Skript lesen danach die Anlage zurück – steht sie wie gewünscht, gilt der Befehl als ausgeführt.
 - Neu in Diagnose → Verbindungsprotokoll: „Befehle im Detail mitschreiben“ (nur dieses Smartphone, abschaltbar). Zeigt, was genau gesendet wurde und was die Anlage geantwortet hat.

@@ -387,6 +387,7 @@ async function pollEnergy(unit) {
         const stat = decodeStat(contents.airconStat);
         roomObserve(unit, stat, now);
         eventObserve(unit, stat, now);
+        try { await roomSensorObserve(unit, stat, now); } catch (e) { log(`KlimaPilot Raumthermometer: ${e.message}`, 'warn'); }
         const value = stat.runEnergyKwh;
         if (value === null) throw new Error('Anlage meldet keinen Energiezähler');
         // Betriebszeit (Betriebstage für die Filter-Erinnerung in der App) und Außentemperatur (Mittel je Stunde und Tag).
@@ -864,6 +865,9 @@ function roomOffset(fit, f) {
 
 /** Angezeigte Raumtemperatur (Fühler minus gelernte Abweichung) oder null, wenn noch nichts gelernt ist. */
 function roomShownTemp(id, t) {
+    // Raumthermometer, solange es sich meldet – sonst Fühler minus gelernte Abweichung.
+    const sensor = typeof roomSensorNow !== 'undefined' && roomSensorNow[id];
+    if (sensor && t - sensor.at <= ROOM_SENSOR_FRESH_MS) return Math.round(sensor.temp * 10) / 10;
     const tr = roomTrack[id];
     const fit = roomFits[id];
     if (!tr || !tr.stat || typeof tr.raw !== 'number' || !fit || t - tr.at > 10 * 60000) return null;
@@ -942,11 +946,113 @@ async function roomInput(text) {
     }
     if (result.ok) {
         await setStateAsync(ROOM_SAMPLES_ID, JSON.stringify(data), true);
-        roomFit(input.airconId, data.units[input.airconId]);
+        roomFit(input.airconId, await roomAllSamples(input.airconId));
     }
     roomResults[input.airconId] = result;
     await setStateAsync(ROOM_INPUT_ID, text, true);
     await roomPublish();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Raumthermometer (Shelly H&T Gen3, seit 0.5.108)
+// ---------------------------------------------------------------------------------------------
+// Zuordnung Anlage → Temperatur-Datenpunkt: roomTemp.sensors (JSON { airconId: "shelly.0.….Temperature0.Celsius" }).
+// Fehlt ein Eintrag, sucht das Skript selbst einen Shelly, dessen Gerätename den Raumnamen enthält
+// (z. B. „Shelly HT Gen3 Büro“). Keine Zusatzabfragen an die Anlagen: bei jeder ohnehin laufenden
+// 5-min-Abfrage wird der frische Fühlerwert mit dem zuletzt gemeldeten Shelly-Wert gepaart, solange der
+// Shelly sich in den letzten 2 h gemeldet hat. Diese Paare liegen getrennt von den Handwerten in
+// roomTemp.sensorSamples (bis 300 je Lage; volle Lage: der Wert, der seinen Nachbarn am ähnlichsten ist
+// und dessen Shelly-Wert beim Paaren am ältesten war, geht zuerst). Gelernt wird aus beiden zusammen.
+const ROOM_SENSORS_ID = `${ROOM_ROOT}.sensors`;
+const ROOM_SENSOR_SAMPLES_ID = `${ROOM_ROOT}.sensorSamples`;
+const ROOM_SENSOR_MAX_PER_SCENARIO = 300;
+const ROOM_SENSOR_FRESH_MS = 2 * 3600 * 1000 + 15 * 60000;
+const roomSensorNow = {}; // airconId → { id, temp, at, battery, threshold }
+const roomSensorLast = {}; // airconId → letztes Paar (Lage, Fühler, Shelly-Wert)
+let roomSensorCache = null;
+
+async function roomSensorSamples() {
+    if (roomSensorCache) return roomSensorCache;
+    await ensureJsonState(ROOM_SENSOR_SAMPLES_ID, 'KlimaPilot – Raumtemperatur: Shelly-Werte mit Anlagenzustand (intern)', { units: {} });
+    const data = await readJson(ROOM_SENSOR_SAMPLES_ID) || {};
+    data.units = data.units && typeof data.units === 'object' ? data.units : {};
+    roomSensorCache = data;
+    return data;
+}
+
+/** Hand- und Shelly-Werte einer Anlage zusammen – daraus lernt roomFit. */
+async function roomAllSamples(airconId) {
+    const hand = (await roomReadSamples()).units[airconId] || [];
+    const sensor = (await roomSensorSamples()).units[airconId] || [];
+    return hand.concat(sensor);
+}
+
+async function roomSensorId(unit) {
+    await ensureJsonState(ROOM_SENSORS_ID, 'KlimaPilot – Raumthermometer je Anlage (airconId → Datenpunkt; leer = automatisch nach Raumname)', {});
+    const map = await readJson(ROOM_SENSORS_ID) || {};
+    if (typeof map[unit.airconId] === 'string' && map[unit.airconId]) return map[unit.airconId];
+    const words = [unit.room, ...(String(unit.name || '').split(/\s+/))]
+        .map(w => String(w || '').trim().toLowerCase()).filter(w => w.length >= 4 && w !== 'klimaanlage');
+    if (!words.length) return null;
+    let found = null;
+    $('state[id=shelly.*.Temperature0.Celsius]').each(id => {
+        if (found) return;
+        const deviceId = id.split('.').slice(0, 3).join('.');
+        const obj = getObject(deviceId);
+        const name = obj && obj.common ? (typeof obj.common.name === 'object' ? (obj.common.name.de || obj.common.name.en || '') : obj.common.name) : '';
+        if (words.some(w => String(name).toLowerCase().includes(w))) found = id;
+    });
+    return found;
+}
+
+/** Ähnlichkeit zweier Paare: Außentemperatur, Fühler, Abweichung, Zeitpunkt (Tage). */
+function roomPairDistance(a, b) {
+    const d = (x, y, scale) => ((Number(x) || 0) - (Number(y) || 0)) / scale;
+    const days = (Date.parse(a.at) - Date.parse(b.at)) / 86400000;
+    return Math.hypot(d(a.f && a.f.outdoor, b.f && b.f.outdoor, 2), d(a.raw, b.raw, 0.5), d(a.offset, b.offset, 0.3), days / 14);
+}
+
+/** Volle Lage ausdünnen: am ähnlichsten zu einem Nachbarn und mit möglichst altem Shelly-Wert zuerst. */
+function roomSensorThin(list, scenario) {
+    const same = list.filter(x => x.scenario === scenario);
+    if (same.length <= ROOM_SENSOR_MAX_PER_SCENARIO) return;
+    let worst = null;
+    for (const a of same) {
+        let nearest = Infinity;
+        for (const b of same) if (a !== b) nearest = Math.min(nearest, roomPairDistance(a, b));
+        const score = nearest - Math.min(1, (a.age || 0) / 7200000) * 0.5;
+        if (!worst || score < worst.score) worst = { a, score };
+    }
+    list.splice(list.indexOf(worst.a), 1);
+}
+
+async function roomSensorObserve(unit, stat, now) {
+    const id = await roomSensorId(unit);
+    if (!id) { delete roomSensorNow[unit.airconId]; return; }
+    const st = await getStateAsync(id);
+    if (!st || typeof st.val !== 'number') return;
+    const prefix = id.replace(/\.Temperature0\.Celsius$/, '');
+    const extra = async name => { try { const x = await getStateAsync(`${prefix}.${name}`); return x && typeof x.val === 'number' ? x.val : null; } catch (e) { return null; } };
+    const reading = { id, temp: st.val, at: st.ts, battery: await extra('DevicePower0.BatteryPercent'), threshold: await extra('Temperature0.ReportThreshold') };
+    roomSensorNow[unit.airconId] = reading;
+    const t = now.getTime();
+    const age = t - reading.at;
+    const tr = roomTrack[unit.airconId];
+    if (age > ROOM_SENSOR_FRESH_MS || !tr || !tr.stat || typeof tr.raw !== 'number' || tr.thawing || t - tr.at > 10 * 60000) return;
+    const thermo = reading.temp, raw = tr.raw;
+    if (!(thermo >= 5 && thermo <= 40) || raw - thermo < -5 || raw - thermo > 12) return;
+    const scenario = roomScenario(tr, t);
+    const last = roomSensorLast[unit.airconId];
+    if (last && last.scenario === scenario && Math.abs(last.raw - raw) < 0.3 && last.thermo === thermo) return;
+    const f = roomFeatures(tr, t);
+    for (const k of Object.keys(f)) f[k] = Math.round(f[k] * 1000) / 1000;
+    const data = await roomSensorSamples();
+    const list = data.units[unit.airconId] = Array.isArray(data.units[unit.airconId]) ? data.units[unit.airconId] : [];
+    list.push({ id: `s${t}`, src: 'shelly', at: new Date(t).toISOString(), thermo, raw, offset: Math.round((raw - thermo) * 10) / 10, scenario, f, ctx: roomContext(tr, t), age, thr: reading.threshold });
+    roomSensorThin(list, scenario);
+    roomSensorLast[unit.airconId] = { scenario, raw, thermo };
+    await setStateAsync(ROOM_SENSOR_SAMPLES_ID, JSON.stringify(data), true);
+    roomFit(unit.airconId, await roomAllSamples(unit.airconId));
 }
 
 /** Schreibt je Anlage die aktuelle Abweichung, den Lernstand und die Abdeckung der Lagen. */
@@ -956,9 +1062,12 @@ async function roomPublish() {
         const out = { updatedAt: new Date().toISOString(), units: {} };
         const t = Date.now();
         // Auch Anlagen ohne aktuelle Beobachtung, damit die App das Ergebnis jeder Eingabe sieht.
-        const ids = new Set([...Object.keys(roomTrack), ...Object.keys(data.units), ...Object.keys(roomResults)]);
+        const sensorData = await roomSensorSamples();
+        const ids = new Set([...Object.keys(roomTrack), ...Object.keys(data.units), ...Object.keys(roomResults), ...Object.keys(sensorData.units)]);
         for (const id of ids) {
-            const list = data.units[id] || [];
+            const hand = data.units[id] || [];
+            const sensorList = sensorData.units[id] || [];
+            const list = hand.concat(sensorList);
             if (!roomFits[id]) roomFit(id, list);
             const fit = roomFits[id];
             const tr = roomTrack[id];
@@ -977,7 +1086,13 @@ async function roomPublish() {
                 errorMean: typeof fit.cvMean === 'number' ? Math.round(fit.cvMean * 100) / 100 : null,
                 minForModel: ROOM_MIN_MODEL,
                 weights: fit.weights || null,
-                last: last ? { id: last.id, at: last.at, thermo: last.thermo, raw: last.raw } : null,
+                last: (() => { const h = hand[hand.length - 1]; return h ? { id: h.id, at: h.at, thermo: h.thermo, raw: h.raw } : null; })(),
+                handSamples: hand.length,
+                sensorSamples: sensorList.length,
+                sensor: roomSensorNow[id] ? {
+                    id: roomSensorNow[id].id, temp: roomSensorNow[id].temp, at: new Date(roomSensorNow[id].at).toISOString(),
+                    battery: roomSensorNow[id].battery, threshold: roomSensorNow[id].threshold,
+                } : null,
                 input: roomResults[id] || null,
             };
         }

@@ -41,6 +41,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class RoomTempLastSample(val id: String, val atMillis: Long, val thermo: Double, val raw: Double)
 internal data class RoomTempInputResult(val id: String, val ok: Boolean, val message: String)
 
+/** Raumthermometer (Shelly) einer Anlage, wie es das Skript zuletzt gelesen hat (seit 0.5.108). */
+internal data class RoomSensorReading(val id: String, val temp: Double, val atMillis: Long, val battery: Int?, val threshold: Double?) {
+    /** Zuletzt innerhalb von 2 h 15 min gemeldet – der Shelly meldet spätestens alle 2 h. */
+    fun fresh(now: Long = System.currentTimeMillis()) = now - atMillis <= 135 * 60_000L
+    val batteryLow get() = battery != null && battery < 20
+}
+
 internal data class RoomTempModel(
     val using: String,
     val samples: Int,
@@ -54,13 +61,20 @@ internal data class RoomTempModel(
     val last: RoomTempLastSample?,
     val input: RoomTempInputResult?,
     val updatedAtMillis: Long,
+    val sensor: RoomSensorReading? = null,
+    val handSamples: Int = 0,
+    val sensorSamples: Int = 0,
 ) {
+    /** Shelly-Wert, wenn das Skript aktuell ist und der Shelly sich zuletzt gemeldet hat. */
+    fun currentSensor(now: Long = System.currentTimeMillis()): RoomSensorReading? =
+        sensor?.takeIf { now - updatedAtMillis <= STALE_MS && it.fresh(now) }
+
     /** Learned offset if it is current (the script publishes every 1–5 minutes). */
     fun currentOffset(now: Long = System.currentTimeMillis()): Double? =
         offset?.takeIf { using != "none" && now - updatedAtMillis <= STALE_MS }
 
     fun describe(): String = when (using) {
-        "model" -> "gelernt aus $samples Messwerten – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C"
+        "model" -> "gelernt aus $samples Messwerten" + (if (sensorSamples > 0) " ($handSamples eingetragen, $sensorSamples vom Raumthermometer)" else "") + " – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C"
         "mean" -> "Mittelwert aus $samples Messwerten" + (errorMean?.let { " (±${fmt(it)} °C)" } ?: "") +
             if (samples < minForModel) " – ab $minForModel Werten lernt das Skript die Lagen" else " – die Lagen bringen noch keine Verbesserung"
         else -> "noch zu wenige Messwerte ($samples von 3) – es gilt die feste Korrektur"
@@ -76,6 +90,14 @@ internal data class RoomTempModel(
                 RoomTempLastSample(it.optString("id"), parseIso(it.optString("at")), it.optDouble("thermo"), it.optDouble("raw"))
             }
             val input = o.optJSONObject("input")?.let { RoomTempInputResult(it.optString("id"), it.optBoolean("ok"), it.optString("message")) }
+            val sensor = o.optJSONObject("sensor")?.let {
+                val temp = it.optDouble("temp")
+                if (temp.isNaN()) null else RoomSensorReading(
+                    it.optString("id"), temp, parseIso(it.optString("at")),
+                    it.optDouble("battery").takeIf { b -> !b.isNaN() && !it.isNull("battery") }?.toInt(),
+                    it.optDouble("threshold").takeIf { t -> !t.isNaN() && !it.isNull("threshold") },
+                )
+            }
             return RoomTempModel(
                 using = o.optString("using", "none"),
                 samples = o.optInt("samples", 0),
@@ -89,6 +111,9 @@ internal data class RoomTempModel(
                 last = last,
                 input = input,
                 updatedAtMillis = updatedAtMillis,
+                sensor = sensor,
+                handSamples = o.optInt("handSamples", o.optInt("samples", 0)),
+                sensorSamples = o.optInt("sensorSamples", 0),
             )
         }
 
@@ -234,6 +259,16 @@ internal fun RoomTempDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fühler der Anlage: ${raw?.let { RoomTempModel.fmt(it) + " °C" } ?: "—"}", color = DialogText)
+                model?.sensor?.let { sensor ->
+                    val minutes = ((System.currentTimeMillis() - sensor.atMillis) / 60_000L).coerceAtLeast(0)
+                    val ago = if (minutes < 60) "vor $minutes min" else "vor ${minutes / 60} h ${minutes % 60} min"
+                    Text(
+                        "Raumthermometer: ${RoomTempModel.fmt(sensor.temp)} °C ($ago)" + (sensor.battery?.let { " · Batterie $it %" } ?: ""),
+                        color = DialogText
+                    )
+                    if (!sensor.fresh()) Text("Das Raumthermometer hat sich länger als 2 Stunden nicht gemeldet – angezeigt wird der gelernte Wert.", color = Color(0xFFB3261E), fontSize = 13.sp)
+                    if (sensor.batteryLow) Text("Batterie des Raumthermometers bald leer – bitte wechseln (Alkali-AA).", color = Color(0xFFB3261E), fontSize = 13.sp)
+                }
                 Text("Angezeigt: ${shown?.let { RoomTempModel.fmt(it) + " °C" } ?: "—"}", color = DialogText, fontWeight = FontWeight.SemiBold)
                 Text(
                     when {
