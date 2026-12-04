@@ -49,16 +49,21 @@ internal enum class FilterKind(val label: String, val reminder: String) {
 }
 
 /**
- * Filter reminder settings. Intervals are given like in the manual (weeks / months) but counted in
- * operating days: only calendar days on which the unit ran (`runDays` from the ioBroker script).
+ * Filter reminder settings. Intervals are given like in the manual (weeks / months). Since 0.5.115 they
+ * are counted in operating hours, shown as operating days of 24 h: a unit that runs only half the day
+ * needs twice as many calendar days (`runMinutes` from the ioBroker script, counted every 5 minutes).
+ * Before 0.5.115 every calendar day with any operation counted fully (`runDays`); a cleaning stored
+ * that way is converted proportionally ([cleanedMinutes]).
  */
 internal data class FilterConfig(
     val airIntervalWeeks: Int = DEFAULT_AIR_WEEKS,
     val cleanAirIntervalMonths: Int = DEFAULT_CLEAN_AIR_MONTHS,
     val airCleanedRunDays: Map<String, Int> = emptyMap(),
     val cleanAirCleanedRunDays: Map<String, Int> = emptyMap(),
+    val airCleanedRunMinutes: Map<String, Long> = emptyMap(),
+    val cleanAirCleanedRunMinutes: Map<String, Long> = emptyMap(),
 ) {
-    /** Interval in operating days, 0 = off. */
+    /** Interval in operating days (of 24 h), 0 = off. */
     fun intervalDays(kind: FilterKind) = if (kind == FilterKind.AIR) airIntervalWeeks * 7 else cleanAirIntervalMonths * 30
 
     fun intervalLabel(kind: FilterKind) = when {
@@ -67,9 +72,23 @@ internal data class FilterConfig(
         else -> if (cleanAirIntervalMonths == 1) "1 Monat" else "$cleanAirIntervalMonths Monate"
     }
 
-    /** Operating days since the last cleaning (or since recording started). */
+    /** Operating minutes at the last cleaning (0 = never cleaned, counted since recording started). */
+    fun cleanedMinutes(unit: EnergyUnitData, kind: FilterKind): Long {
+        val minutes = (if (kind == FilterKind.AIR) airCleanedRunMinutes else cleanAirCleanedRunMinutes)[unit.airconId]
+        if (minutes != null) return minutes
+        // Cleaning stored as operating days (before 0.5.115): same share of the operating time.
+        val days = (if (kind == FilterKind.AIR) airCleanedRunDays else cleanAirCleanedRunDays)[unit.airconId] ?: return 0L
+        if (unit.runDays <= 0) return 0L
+        return unit.runMinutes * days.coerceAtMost(unit.runDays) / unit.runDays
+    }
+
+    /** Operating hours since the last cleaning. */
+    fun hoursSinceCleaning(unit: EnergyUnitData, kind: FilterKind = FilterKind.AIR): Long =
+        ((unit.runMinutes - cleanedMinutes(unit, kind)).coerceAtLeast(0L)) / 60L
+
+    /** Operating days of 24 h since the last cleaning (rounded down). */
     fun daysSinceCleaning(unit: EnergyUnitData, kind: FilterKind = FilterKind.AIR): Int =
-        (unit.runDays - ((if (kind == FilterKind.AIR) airCleanedRunDays else cleanAirCleanedRunDays)[unit.airconId] ?: 0)).coerceAtLeast(0)
+        (hoursSinceCleaning(unit, kind) / 24L).toInt()
 
     fun due(unit: EnergyUnitData, kind: FilterKind = FilterKind.AIR): Boolean =
         intervalDays(kind) > 0 && daysSinceCleaning(unit, kind) >= intervalDays(kind)
@@ -82,17 +101,24 @@ internal data class FilterConfig(
         if (kind == FilterKind.AIR) copy(airIntervalWeeks = value) else copy(cleanAirIntervalMonths = value)
 
     fun cleaned(kind: FilterKind, unit: EnergyUnitData) =
-        if (kind == FilterKind.AIR) copy(airCleanedRunDays = airCleanedRunDays + (unit.airconId to unit.runDays))
-        else copy(cleanAirCleanedRunDays = cleanAirCleanedRunDays + (unit.airconId to unit.runDays))
+        if (kind == FilterKind.AIR) copy(
+            airCleanedRunDays = airCleanedRunDays + (unit.airconId to unit.runDays),
+            airCleanedRunMinutes = airCleanedRunMinutes + (unit.airconId to unit.runMinutes),
+        ) else copy(
+            cleanAirCleanedRunDays = cleanAirCleanedRunDays + (unit.airconId to unit.runDays),
+            cleanAirCleanedRunMinutes = cleanAirCleanedRunMinutes + (unit.airconId to unit.runMinutes),
+        )
 
     fun toJson(): JSONObject = JSONObject()
         .put("airIntervalWeeks", airIntervalWeeks)
         .put("cleanAirIntervalMonths", cleanAirIntervalMonths)
         .put("units", JSONObject().apply {
-            (airCleanedRunDays.keys + cleanAirCleanedRunDays.keys).forEach { id ->
+            (airCleanedRunDays.keys + cleanAirCleanedRunDays.keys + airCleanedRunMinutes.keys + cleanAirCleanedRunMinutes.keys).forEach { id ->
                 put(id, JSONObject().apply {
                     airCleanedRunDays[id]?.let { put("airCleanedRunDays", it) }
                     cleanAirCleanedRunDays[id]?.let { put("cleanAirCleanedRunDays", it) }
+                    airCleanedRunMinutes[id]?.let { put("airCleanedRunMinutes", it) }
+                    cleanAirCleanedRunMinutes[id]?.let { put("cleanAirCleanedRunMinutes", it) }
                 })
             }
         })
@@ -118,11 +144,16 @@ internal data class FilterConfig(
             fun cleaned(field: String) = units?.keys()?.asSequence()
                 ?.mapNotNull { id -> units.optJSONObject(id)?.takeIf { it.has(field) }?.let { id to it.optInt(field, 0) } }
                 ?.toMap().orEmpty()
+            fun cleanedLong(field: String) = units?.keys()?.asSequence()
+                ?.mapNotNull { id -> units.optJSONObject(id)?.takeIf { it.has(field) }?.let { id to it.optLong(field, 0L) } }
+                ?.toMap().orEmpty()
             return FilterConfig(
                 airIntervalWeeks = o?.optInt("airIntervalWeeks", DEFAULT_AIR_WEEKS) ?: DEFAULT_AIR_WEEKS,
                 cleanAirIntervalMonths = o?.optInt("cleanAirIntervalMonths", DEFAULT_CLEAN_AIR_MONTHS) ?: DEFAULT_CLEAN_AIR_MONTHS,
                 airCleanedRunDays = cleaned("airCleanedRunDays"),
                 cleanAirCleanedRunDays = cleaned("cleanAirCleanedRunDays"),
+                airCleanedRunMinutes = cleanedLong("airCleanedRunMinutes"),
+                cleanAirCleanedRunMinutes = cleanedLong("cleanAirCleanedRunMinutes"),
             )
         }
     }
@@ -279,8 +310,9 @@ internal fun FilterSettingsCard(units: List<EnergyUnitData>, expanded: Boolean, 
             text = {
                 Text(
                     "Die Abstände entsprechen dem Handbuch: Luftfilter alle zwei Wochen, Allergen- und Geruchsfilter regelmäßig " +
-                        "(hier alle drei Monate). Gezählt werden nur Betriebstage – Tage, an denen die Anlage lief. Wochen oder Monate, " +
-                        "in denen sie aus ist, zählen nicht mit. Den Allergenfilter etwa einmal im Jahr austauschen."
+                        "(hier alle drei Monate). Gezählt wird die Laufzeit der Anlage: Ein Betriebstag sind 24 Stunden Betrieb. " +
+                        "Läuft sie nur halbe Tage, dauert es doppelt so lange bis zur Erinnerung; Zeiten, in denen sie aus ist, zählen nicht mit. " +
+                        "Den Allergenfilter etwa einmal im Jahr austauschen."
                 )
             }
         )

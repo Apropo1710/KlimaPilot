@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.115 – 04.12.2026
+- Filter-Erinnerung zählt jetzt die Laufzeit statt der Kalendertage: Ein Betriebstag sind 24 Stunden Betrieb. Läuft eine Anlage nur halbe Tage (z. B. Büro nachts aus), kommt die Erinnerung entsprechend später. Angezeigt wird weiter in Tagen.
+- Eine schon bestätigte Reinigung wird anteilig umgerechnet, du musst nichts neu bestätigen.
+- Benachrichtigung „Raumthermometer: Batterie schwach oder meldet sich nicht“ – verständlichere Beschriftung.
+
 ## 0.5.114 – 03.12.2026
 - Diagnose: „Leeren“ im Ereignisprotokoll leert jetzt auch die Einträge des ioBroker-Skripts. Bisher verschwanden nur die des Handys, und die Liste sah danach unverändert aus.
 - Verbindungs- und Ereignisprotokoll laden beim Aufklappen neu aus ioBroker. Seit die Protokolle eigene aufklappbare Kacheln sind, kamen neue Einträge erst mit „Aktualisieren“.

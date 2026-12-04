@@ -8,9 +8,9 @@ import java.time.Instant
 class HintRulesTest {
     private val now = Instant.parse("2026-11-21T20:00:00Z").toEpochMilli()
 
-    private fun unit(runDays: Int = 0, lastPollAt: String? = "2026-11-21T19:55:00Z", lastError: String? = null) = EnergyUnitData(
+    private fun unit(runDays: Int = 0, lastPollAt: String? = "2026-11-21T19:55:00Z", lastError: String? = null, runMinutes: Long = runDays * 1440L) = EnergyUnitData(
         airconId = "a1", name = "Klimaanlage Büro", room = "Büro", hourly = emptyMap(), daily = emptyMap(),
-        lastPollAt = lastPollAt, lastError = lastError, runDays = runDays
+        lastPollAt = lastPollAt, lastError = lastError, runDays = runDays, runMinutes = runMinutes
     )
 
     private fun snapshot(units: List<EnergyUnitData>, schedules: List<ClimateSchedule> = emptyList(), status: Map<String, ScheduleRun> = emptyMap()) =
@@ -47,5 +47,26 @@ class HintRulesTest {
         assertTrue(kinds(ok).isEmpty())
         assertEquals(listOf("thermo-battery:a1"), kinds(low))
         assertEquals(listOf("thermo-silent:a1:${silent.atMillis}"), kinds(silent))
+    }
+
+    @Test
+    fun filterCountsOperatingHoursAsDaysOf24h() {
+        // 28 Kalendertage mit je 12 h Laufzeit = 14 Betriebstage → fällig; 20 solche Tage = 10 → nicht fällig.
+        val half = unit(runDays = 28, runMinutes = 28 * 720L)
+        assertEquals(14, FilterConfig().daysSinceCleaning(half))
+        assertTrue(FilterConfig().due(half))
+        assertTrue(!FilterConfig().due(unit(runDays = 20, runMinutes = 20 * 720L)))
+    }
+
+    @Test
+    fun legacyCleaningInDaysIsConvertedProportionally() {
+        // Gereinigt bei Betriebstag 10 von 20, insgesamt 200 h → damals etwa 100 h, seither 100 h = 4 Betriebstage.
+        val cfg = FilterConfig(airCleanedRunDays = mapOf("a1" to 10))
+        val u = unit(runDays = 20, runMinutes = 200 * 60L)
+        assertEquals(100 * 60L, cfg.cleanedMinutes(u, FilterKind.AIR))
+        assertEquals(4, cfg.daysSinceCleaning(u))
+        val again = cfg.cleaned(FilterKind.AIR, u)
+        assertEquals(0, again.daysSinceCleaning(u))
+        assertEquals(again, FilterConfig.fromJson(again.toJson()).copy())
     }
 }
