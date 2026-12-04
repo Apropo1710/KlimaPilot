@@ -570,7 +570,7 @@ private fun RoomAccuracySection(accuracy: RoomAccuracy?) {
         else -> ")"
     } }
     Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-        Text("Treffsicherheit ohne Raumthermometer", color = DialogText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text("Treffsicherheit des gelernten Werts", color = DialogText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(if (open) "⌃" else "⌄", color = DialogMuted, fontSize = 18.sp)
     }
     if (!open) return
