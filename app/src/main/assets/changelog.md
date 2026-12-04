@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.118 – 04.12.2026
+- Eco-Versuch: Ist „Befehle im Detail mitschreiben“ an, schreibt die App jeden neuen Zustand aus der normalen Abfrage als Rohbytes ins Verbindungsprotokoll („Zustand“). Damit lässt sich prüfen, ob die Anlage ECONOMY irgendwo meldet. Keine zusätzlichen Anfragen.
+- Raumtemperatur-Dialog: Überschrift heißt jetzt „Treffsicherheit des gelernten Werts“.
+
 ## 0.5.117 – 04.12.2026
 - Verbindungsprotokoll: Die Liste ist höchstens halb so hoch wie der Bildschirm und darin scrollbar – wie das Ereignisprotokoll. Es werden jetzt alle Einträge angezeigt, nicht nur die neuesten 60.
 - ioBroker-Skript: Antwortet ein WLAN-Modul leer (kommt mit Firmware 033/222 einige Male am Tag vor), versucht das Skript den Befehl nicht mehr zusätzlich über das alte HTTP – das war eine überflüssige Anfrage an die Anlage.

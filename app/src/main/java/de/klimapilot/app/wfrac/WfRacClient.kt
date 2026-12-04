@@ -305,7 +305,10 @@ internal object RawLog {
     @Volatile var enabled: Boolean = false
     private val WRITES = setOf("setAirconStat", "updateAccountInfo", "deleteAccountInfo")
 
+    private val lastFrame = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun record(host: String, scheme: Scheme, command: String, payload: String, status: Int?, body: ByteArray?, error: Throwable?) {
+        if (enabled && command == "getAirconStat" && error == null && body != null) recordFrame(host, body)
         if (!enabled || (command !in WRITES && error == null)) return
         val text = body?.toString(Charsets.UTF_8)
         val readable = text != null && text.none { it == '\uFFFD' }
@@ -323,5 +326,18 @@ internal object RawLog {
             }
         }
         de.klimapilot.app.AppDiagnostics.log(host, "Rohdaten", detail, force = true)
+    }
+
+    /**
+     * Seit 0.5.118 (Eco-Versuch): Bei eingeschaltetem Mitschreiben wird jeder Zustand aus der normalen Abfrage
+     * mitgeschrieben, sobald er sich vom vorigen unterscheidet – als Bytes in Hex. So lässt sich vergleichen, ob
+     * ein Bit kippt, wenn an der Fernbedienung ECONOMY ein- oder ausgeschaltet wird. Keine zusätzliche Anfrage.
+     */
+    private fun recordFrame(host: String, body: ByteArray) {
+        val stat = runCatching { JSONObject(body.toString(Charsets.UTF_8)).optJSONObject("contents")?.optString("airconStat") }.getOrNull()
+        if (stat.isNullOrBlank() || lastFrame.put(host, stat) == stat) return
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(stat) }.getOrNull() ?: return
+        val hex = bytes.joinToString(" ") { "%02x".format(it) }
+        de.klimapilot.app.AppDiagnostics.log(host, "Zustand", "getAirconStat · ${bytes.size} Bytes: $hex", force = true)
     }
 }
