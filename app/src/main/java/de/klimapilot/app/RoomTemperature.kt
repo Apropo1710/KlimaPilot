@@ -3,6 +3,7 @@ package de.klimapilot.app
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,20 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class RoomTempLastSample(val id: String, val atMillis: Long, val thermo: Double, val raw: Double)
 internal data class RoomTempInputResult(val id: String, val ok: Boolean, val message: String)
 
+/** Treffsicherheit des Gelernten gegen frische Shelly-Werte (seit 0.5.116). mae = mittlerer Fehler, bias > 0 = zu warm. */
+internal data class RoomAccuracyStat(val n: Int, val mae: Double, val bias: Double)
+internal data class RoomAccuracyDay(val day: String, val stat: RoomAccuracyStat)
+internal data class RoomAccuracy(val d1: RoomAccuracyStat?, val d7: RoomAccuracyStat?, val days: List<RoomAccuracyDay>) {
+    companion object {
+        private fun stat(o: JSONObject?) = o?.takeIf { it.has("n") }?.let { RoomAccuracyStat(it.optInt("n"), it.optDouble("mae", 0.0), it.optDouble("bias", 0.0)) }
+        fun parse(o: JSONObject?): RoomAccuracy? = o?.let { a ->
+            val list = a.optJSONArray("days")
+            val days = (0 until (list?.length() ?: 0)).mapNotNull { i -> list?.optJSONObject(i)?.let { d -> stat(d)?.let { RoomAccuracyDay(d.optString("day"), it) } } }
+            RoomAccuracy(stat(a.optJSONObject("d1")), stat(a.optJSONObject("d7")), days)
+        }
+    }
+}
+
 /** Ein Shelly-Temperaturdatenpunkt zur Auswahl. */
 internal data class RoomSensorOption(val id: String, val name: String, val temp: Double?)
 
@@ -67,6 +82,7 @@ internal data class RoomTempModel(
     val sensor: RoomSensorReading? = null,
     val handSamples: Int = 0,
     val sensorSamples: Int = 0,
+    val accuracy: RoomAccuracy? = null,
 ) {
     /** Shelly-Wert, wenn das Skript aktuell ist und der Shelly sich zuletzt gemeldet hat. */
     fun currentSensor(now: Long = System.currentTimeMillis()): RoomSensorReading? =
@@ -117,6 +133,7 @@ internal data class RoomTempModel(
                 sensor = sensor,
                 handSamples = o.optInt("handSamples", o.optInt("samples", 0)),
                 sensorSamples = o.optInt("sensorSamples", 0),
+                accuracy = RoomAccuracy.parse(o.optJSONObject("accuracy")),
             )
         }
 
@@ -319,6 +336,7 @@ internal fun RoomTempDialog(
                     )
                     if (!sensor.fresh()) Text("Das Raumthermometer hat sich länger als 2 Stunden nicht gemeldet – angezeigt wird der gelernte Wert.", color = Color(0xFFB3261E), fontSize = 13.sp)
                     if (sensor.batteryLow) Text("Batterie des Raumthermometers bald leer – bitte wechseln (Alkali-AA).", color = Color(0xFFB3261E), fontSize = 13.sp)
+                    RoomAccuracySection(model?.accuracy)
                 }
                 Text("Angezeigt: ${shown?.let { RoomTempModel.fmt(it) + " °C" } ?: "—"}", color = DialogText, fontWeight = FontWeight.SemiBold)
                 Text(
@@ -533,5 +551,38 @@ internal object RoomTempBackup {
         for (i in 0 until list.length()) list.optJSONObject(i)?.takeIf { it.optString("id") != sampleId }?.let { kept.put(it) }
         backup.put(airconId, kept)
         write(context, backup)
+    }
+}
+
+
+/**
+ * „Treffsicherheit“ im Raumtemperatur-Dialog (seit 0.5.116, zugeklappt): Wie weit hätte das Gelernte ohne
+ * Shelly danebengelegen? Verglichen wird nur mit frischen Shelly-Meldungen (≤ 10 min alt), jeweils mit dem
+ * Lernstand vor dieser Meldung.
+ */
+@Composable
+private fun RoomAccuracySection(accuracy: RoomAccuracy?) {
+    var open by remember { mutableStateOf(false) }
+    val fmt = { v: Double -> String.format(Locale.GERMANY, "%.1f", v) }
+    val line = { s: RoomAccuracyStat -> "±${fmt(s.mae)} °C (${s.n} Vergleiche" + when {
+        s.bias >= 0.15 -> ", eher ${fmt(s.bias)} °C zu warm)"
+        s.bias <= -0.15 -> ", eher ${fmt(-s.bias)} °C zu kalt)"
+        else -> ")"
+    } }
+    Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+        Text("Treffsicherheit ohne Raumthermometer", color = DialogText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(if (open) "⌃" else "⌄", color = DialogMuted, fontSize = 18.sp)
+    }
+    if (!open) return
+    if (accuracy == null || accuracy.d7 == null) {
+        Text("Noch keine Vergleiche. Gezählt wird jede frische Meldung des Raumthermometers – die ersten erscheinen nach der nächsten Meldung.", color = DialogMuted, fontSize = 12.sp)
+        return
+    }
+    Text("So weit hätte der gelernte Wert danebengelegen, verglichen mit frischen Werten des Raumthermometers:", color = DialogMuted, fontSize = 12.sp)
+    accuracy.d1?.let { Text("Letzte 24 h: ${line(it)}", color = DialogText, fontSize = 13.sp) }
+    Text("Letzte 7 Tage: ${line(accuracy.d7)}", color = DialogText, fontSize = 13.sp)
+    if (accuracy.days.size > 1) accuracy.days.reversed().forEach { d ->
+        val label = d.day.split("-").let { if (it.size == 3) "${it[2]}.${it[1]}." else d.day }
+        Text("$label  ±${fmt(d.stat.mae)} °C (${d.stat.n})", color = DialogMuted, fontSize = 12.sp)
     }
 }

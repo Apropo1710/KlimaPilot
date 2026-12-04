@@ -1036,6 +1036,54 @@ const ROOM_SENSOR_MAX_PER_SCENARIO = 300;
 const ROOM_SENSOR_FRESH_MS = 2 * 3600 * 1000 + 15 * 60000;
 const roomSensorNow = {}; // airconId → { id, temp, at, battery, threshold }
 const roomSensorLast = {}; // airconId → letztes Paar (Lage, Fühler, Shelly-Wert)
+// Treffsicherheit (seit 0.5.116): Bei jeder frischen Shelly-Meldung (≤ 10 min alt, einmal je Meldung) wird
+// verglichen, was das Gelernte ohne Shelly angezeigt hätte – mit dem Stand VOR diesem Paar, also ehrlich
+// „ungesehen“. Ergebnisse in roomTemp.accuracy (8 Tage), zusammengefasst in roomTemp.model.units.<id>.accuracy.
+const ROOM_ACCURACY_ID = `${ROOM_ROOT}.accuracy`;
+const ROOM_ACCURACY_KEEP_MS = 8 * 86400000;
+const ROOM_ACCURACY_FRESH_MS = 10 * 60000;
+const roomAccuracyChecked = {}; // airconId → Zeitstempel der zuletzt geprüften Shelly-Meldung
+let roomAccuracyCache = null;
+
+async function roomAccuracyData() {
+    if (roomAccuracyCache) return roomAccuracyCache;
+    await ensureJsonState(ROOM_ACCURACY_ID, 'KlimaPilot – Raumtemperatur: Treffsicherheit gegen frische Shelly-Werte (intern)', { units: {} });
+    const data = await readJson(ROOM_ACCURACY_ID) || {};
+    data.units = data.units && typeof data.units === 'object' ? data.units : {};
+    roomAccuracyCache = data;
+    return data;
+}
+
+async function roomAccuracyCheck(airconId, tr, t, thermo, sensorAt) {
+    if (roomAccuracyChecked[airconId] === sensorAt || t - sensorAt > ROOM_ACCURACY_FRESH_MS) return;
+    const fit = roomFits[airconId];
+    if (!fit || fit.using === 'none') return;
+    const offset = roomOffset(fit, roomFeatures(tr, t));
+    if (offset === null) return;
+    roomAccuracyChecked[airconId] = sensorAt;
+    const data = await roomAccuracyData();
+    const list = (Array.isArray(data.units[airconId]) ? data.units[airconId] : []).filter(e => t - Date.parse(e.at) <= ROOM_ACCURACY_KEEP_MS);
+    list.push({ at: new Date(t).toISOString(), err: Math.round((tr.raw - offset - thermo) * 100) / 100, scenario: roomScenario(tr, t) });
+    data.units[airconId] = list;
+    await setStateAsync(ROOM_ACCURACY_ID, JSON.stringify(data), true);
+}
+
+/** Zusammenfassung für die App: letzte 24 h, 7 Tage und je Tag (mittlerer Fehler, Tendenz, Anzahl). */
+function roomAccuracySummary(list, t) {
+    const sum = items => items.length ? {
+        n: items.length,
+        mae: Math.round(items.reduce((a, e) => a + Math.abs(e.err), 0) / items.length * 100) / 100,
+        bias: Math.round(items.reduce((a, e) => a + e.err, 0) / items.length * 100) / 100,
+    } : null;
+    const within = ms => list.filter(e => t - Date.parse(e.at) <= ms);
+    const days = {};
+    for (const e of within(7 * 86400000)) (days[dayKey(new Date(e.at))] = days[dayKey(new Date(e.at))] || []).push(e);
+    return {
+        d1: sum(within(86400000)),
+        d7: sum(within(7 * 86400000)),
+        days: Object.keys(days).sort().map(day => Object.assign({ day }, sum(days[day]))),
+    };
+}
 let roomSensorCache = null;
 
 async function roomSensorSamples() {
@@ -1110,6 +1158,7 @@ async function roomSensorObserve(unit, stat, now) {
     if (age > ROOM_SENSOR_FRESH_MS || !tr || !tr.stat || typeof tr.raw !== 'number' || tr.thawing || t - tr.at > 10 * 60000) return;
     const thermo = reading.temp, raw = tr.raw;
     if (!(thermo >= 5 && thermo <= 40) || raw - thermo < -5 || raw - thermo > 12) return;
+    try { await roomAccuracyCheck(unit.airconId, tr, t, thermo, reading.at); } catch (e) { log(`KlimaPilot Treffsicherheit: ${e.message}`, 'warn'); }
     const scenario = roomScenario(tr, t);
     const last = roomSensorLast[unit.airconId];
     if (last && last.scenario === scenario && Math.abs(last.raw - raw) < 0.3 && last.thermo === thermo) return;
@@ -1132,6 +1181,7 @@ async function roomPublish() {
         const t = Date.now();
         // Auch Anlagen ohne aktuelle Beobachtung, damit die App das Ergebnis jeder Eingabe sieht.
         const sensorData = await roomSensorSamples();
+        const accuracyData = await roomAccuracyData();
         const ids = new Set([...Object.keys(roomTrack), ...Object.keys(data.units), ...Object.keys(roomResults), ...Object.keys(sensorData.units)]);
         for (const id of ids) {
             const hand = data.units[id] || [];
@@ -1163,6 +1213,7 @@ async function roomPublish() {
                     battery: roomSensorNow[id].battery, threshold: roomSensorNow[id].threshold,
                 } : null,
                 input: roomResults[id] || null,
+                accuracy: Array.isArray(accuracyData.units[id]) && accuracyData.units[id].length ? roomAccuracySummary(accuracyData.units[id], t) : null,
             };
         }
         await ensureJsonState(ROOM_MODEL_ID, 'KlimaPilot – Raumtemperatur: gelernte Abweichung je Anlage (nur lesen)', { units: {} });
