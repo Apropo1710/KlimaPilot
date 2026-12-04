@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.116 – 04.12.2026
+- Raumtemperatur-Dialog: neuer Bereich „Treffsicherheit ohne Raumthermometer“ (zugeklappt). Er zeigt, wie weit der gelernte Wert danebengelegen hätte – für die letzten 24 Stunden, 7 Tage und je Tag, mit Tendenz (eher zu warm oder zu kalt).
+- Verglichen wird nur mit frischen Werten des Shellys (höchstens 10 Minuten alt) und mit dem Lernstand vor dieser Meldung – ein ehrlicher Test. Die Zählung beginnt mit diesem Update; keine zusätzlichen Abfragen an die Anlagen.
+
 ## 0.5.115 – 04.12.2026
 - Filter-Erinnerung zählt jetzt die Laufzeit statt der Kalendertage: Ein Betriebstag sind 24 Stunden Betrieb. Läuft eine Anlage nur halbe Tage (z. B. Büro nachts aus), kommt die Erinnerung entsprechend später. Angezeigt wird weiter in Tagen.
 - Eine schon bestätigte Reinigung wird anteilig umgerechnet, du musst nichts neu bestätigen.
