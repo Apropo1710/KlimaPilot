@@ -2,6 +2,12 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.117 – 04.12.2026
+- Verbindungsprotokoll: Die Liste ist höchstens halb so hoch wie der Bildschirm und darin scrollbar – wie das Ereignisprotokoll. Es werden jetzt alle Einträge angezeigt, nicht nur die neuesten 60.
+- ioBroker-Skript: Antwortet ein WLAN-Modul leer (kommt mit Firmware 033/222 einige Male am Tag vor), versucht das Skript den Befehl nicht mehr zusätzlich über das alte HTTP – das war eine überflüssige Anfrage an die Anlage.
+- Das Skript merkt sich dauerhaft, dass die Module HTTPS sprechen. Nach einem Neustart fragt es nicht mehr zuerst über HTTP.
+- Eine leere Antwort beim Abfragen zählt nicht mehr als Ausfall; die nächste Abfrage holt den Stand.
+
 ## 0.5.116 – 04.12.2026
 - Raumtemperatur-Dialog: neuer Bereich „Treffsicherheit ohne Raumthermometer“ (zugeklappt). Er zeigt, wie weit der gelernte Wert danebengelegen hätte – für die letzten 24 Stunden, 7 Tage und je Tag, mit Tendenz (eher zu warm oder zu kalt).
 - Verglichen wird nur mit frischen Werten des Shellys (höchstens 10 Minuten alt) und mit dem Lernstand vor dieser Meldung – ein ehrlicher Test. Die Zählung beginnt mit diesem Update; keine zusätzlichen Abfragen an die Anlagen.
