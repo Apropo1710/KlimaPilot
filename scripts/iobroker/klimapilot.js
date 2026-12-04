@@ -114,7 +114,15 @@ function post(scheme, host, command, contents, v2Id, trace) {
             res.on('data', chunk => { data += chunk; if (trace) trace.data = data; });
             res.on('end', () => {
                 let json;
-                try { json = JSON.parse(data); } catch (e) { reject(new Error(`Ungültige Antwort: ${e.message}`)); return; }
+                try { json = JSON.parse(data); } catch (e) {
+                    // Das Modul hat geantwortet, nur unbrauchbar (033/222: nach ~3 s „HTTP 200, 0 Bytes“) – das
+                    // Verfahren stimmt also, ein Wechsel auf das andere wäre nur eine sinnlose Zusatzanfrage.
+                    const err = new Error(data.length ? `Ungültige Antwort: ${e.message}` : 'Leere Antwort vom Modul');
+                    err.answered = true;
+                    err.empty = data.length === 0;
+                    reject(err);
+                    return;
+                }
                 if (json.result !== 0) {
                     const err = new Error(`Modul antwortet mit result ${json.result}`);
                     err.refused = true;
@@ -130,6 +138,24 @@ function post(scheme, host, command, contents, v2Id, trace) {
 }
 
 const schemes = {}; // zuletzt funktionierendes Verfahren je Anlage
+// Seit 0.5.117 dauerhaft gemerkt: nach einem Skriptstart sonst immer zuerst HTTP – bei 033/222 eine sinnlose
+// Anfrage mit „socket hang up“, weil die Module nur noch HTTPS beantworten.
+const SCHEMES_ID = '0_userdata.0.KlimaPilot.schemes';
+let schemesLoaded = false;
+async function loadSchemes() {
+    if (schemesLoaded) return;
+    schemesLoaded = true;
+    try {
+        await ensureJsonState(SCHEMES_ID, 'KlimaPilot – zuletzt funktionierendes Verfahren (HTTP/HTTPS) je Anlage (intern)', {});
+        const saved = await readJson(SCHEMES_ID) || {};
+        for (const [id, scheme] of Object.entries(saved)) if (!schemes[id] && (scheme === 'HTTP' || scheme === 'HTTPS')) schemes[id] = scheme;
+    } catch (e) { log(`KlimaPilot Verfahren: ${e.message}`, 'warn'); }
+}
+async function rememberScheme(airconId, scheme) {
+    if (schemes[airconId] === scheme) return;
+    schemes[airconId] = scheme;
+    try { await setStateAsync(SCHEMES_ID, JSON.stringify(schemes), true); } catch (e) { /* nur Komfort */ }
+}
 
 // Referenz §2.6: je Anlage eine Verbindung zur Zeit und mindestens 1 s zwischen zwei Anfragen, sonst
 // bricht das Modul Verbindungen ab („socket hang up“). Lesen direkt vor dem Schreiben war bisher ohne Pause.
@@ -182,6 +208,7 @@ async function requestNow(unit, command, contents) {
     const v2Id = V2_COMMANDS.includes(command) && accountV2[unit.airconId] ? unit.airconId : null;
     if (v2Id && command === 'updateAccountInfo') contents = Object.assign({}, contents, { accountId: unit.airconId });
     if (command === 'deleteAccountInfo' && v2Id) throw new Error('deleteAccountInfo unter V2 würde das gemeinsame Konto aller Geräte löschen');
+    await loadSchemes();
     const first = schemes[unit.airconId] || unit.scheme || 'HTTP';
     const order = first === 'HTTPS' ? ['HTTPS', 'HTTP'] : ['HTTP', 'HTTPS'];
     let lastError;
@@ -190,12 +217,13 @@ async function requestNow(unit, command, contents) {
         const trace = {};
         try {
             const result = await post(scheme, unit.host, command, contents, v2Id, trace);
-            schemes[unit.airconId] = scheme;
+            await rememberScheme(unit.airconId, scheme);
             if (writing) rawLog(unit, command, scheme, trace, null);
             return result;
         } catch (e) {
             rawLog(unit, command, scheme, trace, e);
-            if (e.refused) { schemes[unit.airconId] = scheme; throw e; } // Verfahren stimmt, das Modul lehnt ab.
+            // Verfahren stimmt, das Modul lehnt ab oder antwortet unbrauchbar: kein Versuch über das andere.
+            if (e.refused || e.answered) { await rememberScheme(unit.airconId, scheme); throw e; }
             lastError = e;
         }
     }
@@ -478,8 +506,14 @@ async function pollEnergy(unit) {
         delete data.lastError;
         await diagReach(unit, true);
     } catch (e) {
-        data.lastError = `${now.toISOString()} ${e.message}`;
-        await diagReach(unit, !!e.refused, e.message);
+        if (e.empty) {
+            // Leere Antwort (033/222, einige Male am Tag): Die Anlage ist erreichbar, liefert nur diesmal nichts.
+            // Kein Ausfall – die nächste Abfrage in 5 min holt den Stand.
+            await diagReach(unit, true);
+        } else {
+            data.lastError = `${now.toISOString()} ${e.message}`;
+            await diagReach(unit, !!e.refused, e.message);
+        }
     }
     const oldest = hourKey(new Date(now.getTime() - HOURLY_DAYS * 24 * 3600 * 1000));
     for (const key of Object.keys(data.hourly)) if (key < oldest) delete data.hourly[key];

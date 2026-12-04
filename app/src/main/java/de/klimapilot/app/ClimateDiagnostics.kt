@@ -419,11 +419,17 @@ internal fun DiagnosticsSettingsCard(expanded: Boolean, onExpandedChange: (Boole
                                                     refresh++
                                                 }, colors = blueSwitchColors())
                                             }
-                                            if (entries.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
-                                            entries.take(60).forEach { entry ->
-                                                Text(entry.line(), color = if (entry.event == "nicht erreichbar") Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
+                                            // Seit 0.5.117 wie das Ereignisprotokoll: höchstens halbe Bildschirmhöhe, darin scrollbar.
+                                            val connectionsMaxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.5f).dp
+                                            Column(
+                                                Modifier.fillMaxWidth().heightIn(max = connectionsMaxHeight).verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (entries.isEmpty()) Text("Noch keine Einträge.", color = SMuted, fontSize = 12.sp)
+                                                entries.forEach { entry ->
+                                                    Text(entry.line(), color = if (entry.event == "nicht erreichbar") Color(0xFFB3261E) else SText, fontSize = 11.sp, lineHeight = 14.sp)
+                                                }
                                             }
-                                            if (entries.size > 60) Text("… ${entries.size - 60} ältere Einträge (beim Kopieren enthalten)", color = SMuted, fontSize = 11.sp)
                                         }
                                     }
                                     if (connectionsOpen) {
