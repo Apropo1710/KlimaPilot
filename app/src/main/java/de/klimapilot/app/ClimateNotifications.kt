@@ -66,7 +66,7 @@ internal enum class HintKind(val pref: String, val label: String, val repeatDail
     SCHEDULE("notify_schedule", "Zeitplan fehlgeschlagen", false),
     OFFLINE("notify_offline", "Anlage länger nicht erreichbar", true),
     /** Raumthermometer: Batterie unter 20 % oder länger als 3 Stunden keine Meldung (seit 0.5.109). */
-    THERMOMETER("notify_thermometer", "Raumthermometer (Batterie, keine Meldung)", true),
+    THERMOMETER("notify_thermometer", "Raumthermometer: Batterie schwach oder meldet sich nicht", true),
 }
 
 /**
@@ -262,10 +262,11 @@ internal object HintRules {
         s.units.forEach { unit ->
             val room = names[unit.airconId].orEmpty()
             s.filter.dueFilters(unit).forEach { (kind, days, _) ->
-                val baseline = unit.runDays - days
+                // Schlüssel an die letzte Reinigung gebunden (Betriebsminuten damals), damit je Reinigung nur einmal gemeldet wird.
+                val baseline = s.filter.cleanedMinutes(unit, kind)
                 result += HintFinding(
                     HintKind.FILTER, "filter:${unit.airconId}:${kind.name}:$baseline",
-                    kind.reminder, "$room: $days Betriebstage seit der letzten Reinigung. In der App mit „Erledigt“ bestätigen."
+                    kind.reminder, "$room: $days Betriebstage (je 24 h Laufzeit) seit der letzten Reinigung. In der App mit „Erledigt“ bestätigen."
                 )
             }
             val lastOk = unit.lastPollAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
