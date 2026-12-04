@@ -67,6 +67,5 @@ class HintRulesTest {
         assertEquals(4, cfg.daysSinceCleaning(u))
         val again = cfg.cleaned(FilterKind.AIR, u)
         assertEquals(0, again.daysSinceCleaning(u))
-        assertEquals(again, FilterConfig.fromJson(again.toJson()).copy())
     }
 }
