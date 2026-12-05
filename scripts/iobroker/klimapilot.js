@@ -1354,6 +1354,27 @@ async function roomStart() {
         try { if (await isOwner()) { await setStateAsync(ROOM_PROBE_ID, 'läuft …', true); await roomProbe(); await setStateAsync(ROOM_PROBE_ID, 'fertig', true); } }
         catch (e) { log(`KlimaPilot Betriebsdaten-Prüfung: ${e.message}`, 'warn'); }
     });
+    // Seit 0.5.119: Neue Shelly-Meldung sofort an die App weitergeben (nur Anzeige, keine Anfrage an die
+    // Anlagen, Lernen unverändert in der 5-min-Runde). Vorher sah die App den Wert erst nach bis zu ~6 min.
+    on({ id: /^shelly\.\d+\..+\.Temperature0\.Celsius$/, change: 'any', ack: true }, async obj => {
+        try {
+            if (!obj.state || typeof obj.state.val !== 'number' || !(await isOwner())) return;
+            let changed = false;
+            for (const unit of await units()) {
+                if (await roomSensorId(unit) !== obj.id) continue;
+                const prev = roomSensorNow[unit.airconId] || {};
+                const prefix = obj.id.replace(/\.Temperature0\.Celsius$/, '');
+                const extra = async (name, old) => { try { const x = await getStateAsync(`${prefix}.${name}`); return x && typeof x.val === 'number' ? x.val : old; } catch (e) { return old; } };
+                roomSensorNow[unit.airconId] = {
+                    id: obj.id, temp: obj.state.val, at: obj.state.ts,
+                    battery: await extra('DevicePower0.BatteryPercent', prev.battery ?? null),
+                    threshold: await extra('Temperature0.ReportThreshold', prev.threshold ?? null),
+                };
+                changed = true;
+            }
+            if (changed) await roomPublish();
+        } catch (e) { log(`KlimaPilot Raumthermometer: ${e.message}`, 'warn'); }
+    });
     // Eine Eingabe, die während eines Neustarts kam, noch übernehmen (bis 10 min alt).
     const pending = await getStateAsync(ROOM_INPUT_ID);
     if (pending && pending.ack === false && pending.val && Date.now() - pending.ts < 10 * 60000) {
