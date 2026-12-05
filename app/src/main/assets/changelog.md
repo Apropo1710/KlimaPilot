@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.119 – 05.12.2026
+- ioBroker-Skript: Meldet ein Shelly-Raumthermometer einen neuen Wert, gibt das Skript ihn sofort an die App weiter. Bisher kam er erst mit der nächsten 5-min-Runde, die Anzeige hing dadurch bis zu ~6 Minuten hinterher. Keine zusätzlichen Anfragen an die Klimaanlagen, am Lernen ändert sich nichts. Skript in ioBroker aktualisieren.
+
 ## 0.5.118 – 04.12.2026
 - Eco-Versuch: Ist „Befehle im Detail mitschreiben“ an, schreibt die App jeden neuen Zustand aus der normalen Abfrage als Rohbytes ins Verbindungsprotokoll („Zustand“). Damit lässt sich prüfen, ob die Anlage ECONOMY irgendwo meldet. Keine zusätzlichen Anfragen.
 - Raumtemperatur-Dialog: Überschrift heißt jetzt „Treffsicherheit des gelernten Werts“.
