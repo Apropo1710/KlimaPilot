@@ -381,13 +381,22 @@ internal class EnergyScriptInstaller(private val context: Context) {
         val source = runCatching { source() }.getOrElse { callback(false, "Skript fehlt in der App."); return }
         val socket = IoBrokerLease(url)
         val done = AtomicBoolean(false)
+        // Seit 0.5.122: Schritt merken (Fehlermeldung nennt ihn) und ein von uns angehaltenes Skript bei
+        // einem Fehler wieder starten – ein gescheitertes Update darf das laufende Skript nie stoppen.
+        var step = "Verbindung"
+        var stoppedByUs = false
+        // Seit 0.5.122: Das Skript darf in einem Ordner liegen (z. B. script.js.common.App.KlimaPilot).
+        // Wo es liegt, meldet das laufende Skript selbst in script.owner; dort wird es aktualisiert.
+        var target = SCRIPT_ID
         fun finish(ok: Boolean, message: String) {
             if (!done.compareAndSet(false, true)) return
             runCatching { socket.off() }
             runCatching { socket.disconnect() }
-            main.post { callback(ok, message) }
+            if (!ok && stoppedByUs) restartStopped(url, target)
+            main.post { callback(ok, message + if (!ok && stoppedByUs) " Das bisherige Skript wird wieder gestartet." else "") }
         }
-        main.postDelayed({ finish(false, "ioBroker antwortet nicht.") }, 20_000)
+        main.postDelayed({ finish(false, "ioBroker antwortet nicht (Schritt: $step).") }, 45_000)
+        socket.on("disconnect") { finish(false, "Verbindung zu ioBroker abgebrochen (Schritt: $step).") }
         fun err(args: Array<Any?>) = args.firstOrNull()?.takeUnless { it == JSONObject.NULL }
         fun asJson(raw: Any?): JSONObject? = when (raw) {
             is JSONObject -> raw
@@ -401,6 +410,7 @@ internal class EnergyScriptInstaller(private val context: Context) {
          * and the result says so, so it can be deleted by hand.
          */
         fun disableOtherCopies(message: String) {
+            step = "alte Kopien prüfen"
             val params = JSONObject().put("startkey", "script.js.").put("endkey", "script.js.\u9999")
             socket.emit("getObjectView", "system", "script", params, IoBrokerAck viewCallback@{ args ->
                 val rows = asJson(args.getOrNull(1))?.optJSONArray("rows")
@@ -412,7 +422,7 @@ internal class EnergyScriptInstaller(private val context: Context) {
                     val source = common.optString("source")
                     val name = common.optString("name").replace('_', ' ').trim()
                     id.takeIf {
-                        it != SCRIPT_ID && (it == LEGACY_SCRIPT_ID || name.equals("KlimaPilot Energie", ignoreCase = true) ||
+                        it != target && (it == LEGACY_SCRIPT_ID || name.equals("KlimaPilot Energie", ignoreCase = true) ||
                             source.contains(MARKER) || source.contains(LEGACY_MARKER))
                     }?.let { it to common.optString("name").ifBlank { it } }
                 }
@@ -451,7 +461,7 @@ internal class EnergyScriptInstaller(private val context: Context) {
             val definition = JSONObject()
                 .put("type", "script")
                 .put("common", JSONObject()
-                    .put("name", "KlimaPilot")
+                    .put("name", common?.optString("name")?.takeIf { it.isNotBlank() } ?: "KlimaPilot")
                     .put("engineType", "Javascript/js")
                     .put("engine", "system.adapter.javascript.0")
                     .put("source", source)
@@ -460,8 +470,10 @@ internal class EnergyScriptInstaller(private val context: Context) {
                     .put("verbose", false))
                 .put("native", JSONObject())
             fun store() {
-                socket.emit("setObject", SCRIPT_ID, definition, IoBrokerAck setCallback@{ setArgs ->
+                step = "Skript schreiben"
+                socket.emit("setObject", target, definition, IoBrokerAck setCallback@{ setArgs ->
                     if (err(setArgs) != null) { finish(false, "Skript konnte nicht angelegt werden: ${err(setArgs)}"); return@setCallback }
+                    stoppedByUs = false
                     disableOtherCopies(if (existing == null) "KlimaPilot-Skript eingerichtet und gestartet." else "KlimaPilot-Skript aktualisiert.")
                 })
             }
@@ -469,24 +481,39 @@ internal class EnergyScriptInstaller(private val context: Context) {
             // no old run keeps going next to the new one.
             if (common != null && common.optBoolean("enabled")) {
                 val stop = JSONObject().put("common", JSONObject().put("enabled", false))
-                socket.emit("extendObject", SCRIPT_ID, stop, IoBrokerAck { main.postDelayed({ if (!done.get()) store() }, 3_000) })
+                step = "Skript anhalten"
+                stoppedByUs = true
+                socket.emit("extendObject", target, stop, IoBrokerAck { main.postDelayed({ if (!done.get()) store() }, 3_000) })
             } else store()
         }
 
         socket.on("connect") {
+            step = "Anmeldung"
             socket.emit("authenticate", IoBrokerAck authCallback@{ authArgs ->
                 IoBrokerMessages.authError(authArgs)?.let { finish(false, it); return@authCallback }
-                socket.emit("getObject", SCRIPT_ID, IoBrokerAck getCallback@{ getArgs ->
-                    val existing = asJson(getArgs.getOrNull(1))
-                    if (updateOnly && existing == null) {
-                        // Not installed yet; only replace the earlier energy script if that exists.
-                        socket.emit("getObject", LEGACY_SCRIPT_ID, IoBrokerAck legacyCallback@{ legacyArgs ->
-                            if (asJson(legacyArgs.getOrNull(1)) == null) { finish(true, "Nicht eingerichtet."); return@legacyCallback }
-                            write(null)
+                step = "Skript suchen"
+                socket.emit("getState", OWNER_ID, IoBrokerAck ownerCallback@{ ownerArgs ->
+                    ownerScriptId((ownerArgs.getOrNull(1) as? JSONObject)?.opt("val") as? String)?.let { target = it }
+                    step = "Skript lesen"
+                    fun read(id: String, fallback: Boolean) {
+                        socket.emit("getObject", id, IoBrokerAck getCallback@{ getArgs ->
+                            val found = asJson(getArgs.getOrNull(1))
+                            val isOurs = found?.optJSONObject("common")?.optString("source")?.contains(MARKER) == true
+                            // Gemeldeter Ort gibt es nicht (mehr) oder ist kein KlimaPilot-Skript: am festen Ort schauen.
+                            if (!isOurs && fallback) { target = SCRIPT_ID; read(SCRIPT_ID, false); return@getCallback }
+                            val existing = found?.takeIf { isOurs || target == SCRIPT_ID }
+                            if (updateOnly && existing == null) {
+                                // Not installed yet; only replace the earlier energy script if that exists.
+                                socket.emit("getObject", LEGACY_SCRIPT_ID, IoBrokerAck legacyCallback@{ legacyArgs ->
+                                    if (asJson(legacyArgs.getOrNull(1)) == null) { finish(true, "Nicht eingerichtet."); return@legacyCallback }
+                                    write(null)
+                                })
+                                return@getCallback
+                            }
+                            write(existing)
                         })
-                        return@getCallback
                     }
-                    write(existing)
+                    read(target, target != SCRIPT_ID)
                 })
             })
         }
@@ -494,9 +521,41 @@ internal class EnergyScriptInstaller(private val context: Context) {
         socket.connect()
     }
 
+    /** Startet das Skript wieder, nachdem ein Update es angehalten hatte und dann scheiterte (eigene Verbindung). */
+    private fun restartStopped(url: String, scriptId: String) {
+        val socket = IoBrokerLease(url)
+        val done = AtomicBoolean(false)
+        fun end(message: String) {
+            if (!done.compareAndSet(false, true)) return
+            runCatching { socket.off() }
+            runCatching { socket.disconnect() }
+            EventJournal.log("ioBroker", "Skript", message)
+        }
+        main.postDelayed({ end("Wiederstart des bisherigen Skripts: ioBroker antwortet nicht – bitte in ioBroker starten.") }, 30_000)
+        socket.on("connect") {
+            socket.emit("authenticate", IoBrokerAck authCallback@{ authArgs ->
+                IoBrokerMessages.authError(authArgs)?.let { end("Wiederstart des bisherigen Skripts: $it"); return@authCallback }
+                val start = JSONObject().put("common", JSONObject().put("enabled", true))
+                socket.emit("extendObject", scriptId, start, IoBrokerAck { args ->
+                    end(if (args.firstOrNull()?.takeUnless { it == JSONObject.NULL } == null) "Bisheriges Skript wieder gestartet." else "Wiederstart des bisherigen Skripts fehlgeschlagen – bitte in ioBroker starten.")
+                })
+            })
+        }
+        main.post { socket.connect() }
+    }
+
     companion object {
         const val ASSET = "klimapilot.js"
         const val SCRIPT_ID = "script.js.common.KlimaPilot"
+        /** Vom Skript geschrieben: {id, script: "script.js.….KlimaPilot (javascript.0)", startedAt}. */
+        const val OWNER_ID = "0_userdata.0.KlimaPilot.script.owner"
+
+        /** Objekt-ID des laufenden Skripts aus script.owner, nur wenn es eine Skript-ID ist. */
+        fun ownerScriptId(raw: String?): String? {
+            val script = raw?.let { runCatching { JSONObject(it).optString("script") }.getOrNull() } ?: return null
+            val id = script.substringBefore(" (").trim()
+            return id.takeIf { it.matches(Regex("script\\.js\\.[A-Za-z0-9_.\\-äöüÄÖÜß ]+")) }
+        }
         const val MARKER = "KlimaPilot – ioBroker-Skript"
         /** Earlier energy-only script; replaced by [SCRIPT_ID]. */
         const val LEGACY_SCRIPT_ID = "script.js.common.KlimaPilot_Energie"
