@@ -45,4 +45,30 @@ class RoomTempModelTest {
         assertNull(thermometerValue("1"))
         assertNull(thermometerValue("450"))
     }
+
+    @Test
+    fun humidityOnlyWhenFreshlyReported() {
+        val at = "2026-12-06T18:00:00.000Z"
+        val atMs = java.time.Instant.parse(at).toEpochMilli()
+        val o = JSONObject(json).put("sensor", JSONObject()
+            .put("id", "shelly.0.x.Temperature0.Celsius").put("temp", 18.4).put("at", at)
+            .put("battery", 90).put("threshold", 0.5).put("humidity", 47.6).put("humidityAt", at))
+        val sensor = RoomTempModel.parse(o, atMs).sensor!!
+        assertEquals(47.6, sensor.currentHumidity(atMs + 60_000L)!!, 0.001)
+        assertNull("nach gut 2 h nicht mehr", sensor.currentHumidity(atMs + 136 * 60_000L))
+        assertEquals("48 %", RoomSensorReading.fmtHumidity(47.6))
+
+        val without = JSONObject(json).put("sensor", JSONObject()
+            .put("id", "shelly.0.x.Temperature0.Celsius").put("temp", 18.4).put("at", at)
+            .put("humidity", JSONObject.NULL).put("humidityAt", JSONObject.NULL))
+        assertNull(RoomTempModel.parse(without, atMs).sensor!!.currentHumidity(atMs))
+    }
+
+    @Test
+    fun parsesExtrasForDescription() {
+        val o = JSONObject(json).put("extras", org.json.JSONArray().put("fanRest"))
+        val model = RoomTempModel.parse(o, 0L)
+        assertEquals(listOf("fanRest"), model.extras)
+        assert(model.describe().contains("Lüfter in der Pause"))
+    }
 }

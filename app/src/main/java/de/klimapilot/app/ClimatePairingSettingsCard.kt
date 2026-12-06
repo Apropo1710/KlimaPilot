@@ -234,7 +234,10 @@ internal fun ClimatePairingSettingsCard() {
     val panel = androidx.compose.ui.graphics.Color(0xFFE3EEF7)
     val muted = androidx.compose.ui.graphics.Color(0xFF63748A)
     val textMain = androidx.compose.ui.graphics.Color(0xFF172334)
-    val pairedCount = trustedStore.trustedPeers().size
+    // Liste neu lesen nach Koppeln/Entfernen (pairingRevision ändert sich dann).
+    val pairedPeers = remember(PeerSyncSignals.pairingRevision, trustedStore) { trustedStore.trustedPeers() }
+    val pairedCount = pairedPeers.size
+    var removeCandidate by remember { mutableStateOf<ClimateTrustedPeerStore.TrustedPeer?>(null) }
     // Keep the card open while a pairing session is running.
     val open = expanded || pending != null || qrBitmap != null || busy
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -265,8 +268,43 @@ internal fun ClimatePairingSettingsCard() {
                 }
             }
             Text(status, color = if (status.contains("ungültig") || status.contains("fehlgeschlagen") || status.contains("abgebrochen")) MaterialTheme.colorScheme.error else muted, fontSize = 11.sp)
+            // Gekoppelte Geräte (seit 0.5.120): einzeln entfernbar, nach Rückfrage.
+            if (pairedPeers.isNotEmpty()) {
+                Text("Gekoppelt", color = textMain, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                pairedPeers.forEach { peer ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(peer.displayName, color = textMain, fontSize = 13.sp)
+                            Text(peer.fingerprint.take(19) + " …", color = muted, fontSize = 10.sp)
+                        }
+                        OutlinedButton(onClick = { removeCandidate = peer }, enabled = !busy) { Text("Entfernen") }
+                    }
+                }
+            }
             }
         }
+    }
+    removeCandidate?.let { peer ->
+        KlimaPilotAlertDialog(
+            onDismissRequest = { removeCandidate = null },
+            title = { Text("Gerät entfernen?") },
+            text = {
+                Text(
+                    "„${peer.displayName}“ wird nicht mehr mit diesem Handy synchronisiert. " +
+                        "Auf dem anderen Handy bitte dieses Gerät ebenfalls entfernen. Neu koppeln geht jederzeit per QR-Code.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val removed = trustedStore.revokePeer(peer.peerId)
+                    status = if (removed) "„${peer.displayName}“ entfernt." else "Entfernen hat nicht geklappt."
+                    removeCandidate = null
+                    PeerSyncSignals.pairingRevision++
+                }) { Text("Entfernen") }
+            },
+            dismissButton = { OutlinedButton(onClick = { removeCandidate = null }) { Text("Abbrechen") } }
+        )
     }
 }
 

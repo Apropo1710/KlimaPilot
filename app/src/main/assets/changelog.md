@@ -2,6 +2,12 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.120 – 06.12.2026
+- Luftfeuchtigkeit: Hat ein Raum ein Shelly-Raumthermometer, steht unter „Innen“ jetzt auch die Luftfeuchtigkeit (💧). Ohne Shelly oder ohne aktuelle Meldung wird nichts angezeigt. Keine zusätzlichen Anfragen an die Klimaanlagen.
+- Geräte koppeln: Gekoppelte Handys stehen jetzt in der Liste und lassen sich einzeln entfernen (mit Rückfrage).
+- Raumtemperatur-Lernen: Das Skript prüft vier zusätzliche Einflüsse (Lüfter in der Pause, Fühlertrend beim Heizen und in der Pause, Außentemperatur im Betrieb) mit den echten Messwerten und nimmt sie nur, wenn die Vorhersage damit besser trifft. Welche genutzt werden, steht im Raumtemperatur-Dialog.
+- Intern: Fehlerfälle beim Koppeln (Abbruch, Zeitüberschreitung, Verbindungsabbruch, ungültige oder wiederholte Nachrichten) sind jetzt durch Tests abgedeckt.
+
 ## 0.5.119 – 05.12.2026
 - ioBroker-Skript: Meldet ein Shelly-Raumthermometer einen neuen Wert, gibt das Skript ihn sofort an die App weiter. Bisher kam er erst mit der nächsten 5-min-Runde, die Anzeige hing dadurch bis zu ~6 Minuten hinterher. Keine zusätzlichen Anfragen an die Klimaanlagen, am Lernen ändert sich nichts. Skript in ioBroker aktualisieren.
 

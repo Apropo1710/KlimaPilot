@@ -60,10 +60,29 @@ internal data class RoomAccuracy(val d1: RoomAccuracyStat?, val d7: RoomAccuracy
 internal data class RoomSensorOption(val id: String, val name: String, val temp: Double?)
 
 /** Raumthermometer (Shelly) einer Anlage, wie es das Skript zuletzt gelesen hat (seit 0.5.108). */
-internal data class RoomSensorReading(val id: String, val temp: Double, val atMillis: Long, val battery: Int?, val threshold: Double?) {
+internal data class RoomSensorReading(
+    val id: String,
+    val temp: Double,
+    val atMillis: Long,
+    val battery: Int?,
+    val threshold: Double?,
+    /** Relative Luftfeuchtigkeit in %, wenn der Shelly sie liefert (seit 0.5.120). */
+    val humidity: Double? = null,
+    val humidityAtMillis: Long = 0L,
+) {
     /** Zuletzt innerhalb von 2 h 15 min gemeldet – der Shelly meldet spätestens alle 2 h. */
-    fun fresh(now: Long = System.currentTimeMillis()) = now - atMillis <= 135 * 60_000L
+    fun fresh(now: Long = System.currentTimeMillis()) = now - atMillis <= FRESH_MS
     val batteryLow get() = battery != null && battery < 20
+
+    /** Luftfeuchtigkeit nur, wenn sie selbst frisch gemeldet ist – sonst nichts anzeigen. */
+    fun currentHumidity(now: Long = System.currentTimeMillis()): Double? =
+        humidity?.takeIf { humidityAtMillis > 0 && now - humidityAtMillis <= FRESH_MS && it in 0.0..100.0 }
+
+    companion object {
+        const val FRESH_MS = 135 * 60_000L
+
+        fun fmtHumidity(value: Double): String = "${kotlin.math.round(value).toInt()} %"
+    }
 }
 
 internal data class RoomTempModel(
@@ -83,6 +102,8 @@ internal data class RoomTempModel(
     val handSamples: Int = 0,
     val sensorSamples: Int = 0,
     val accuracy: RoomAccuracy? = null,
+    /** Zusatzmerkmale, die das Skript nach der Kreuzprüfung verwendet (seit 0.5.120). */
+    val extras: List<String> = emptyList(),
 ) {
     /** Shelly-Wert, wenn das Skript aktuell ist und der Shelly sich zuletzt gemeldet hat. */
     fun currentSensor(now: Long = System.currentTimeMillis()): RoomSensorReading? =
@@ -93,7 +114,8 @@ internal data class RoomTempModel(
         offset?.takeIf { using != "none" && now - updatedAtMillis <= STALE_MS }
 
     fun describe(): String = when (using) {
-        "model" -> "gelernt aus $samples Messwerten" + (if (sensorSamples > 0) " ($handSamples eingetragen, $sensorSamples vom Raumthermometer)" else "") + " – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C"
+        "model" -> "gelernt aus $samples Messwerten" + (if (sensorSamples > 0) " ($handSamples eingetragen, $sensorSamples vom Raumthermometer)" else "") + " – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C" +
+            (if (extras.isNotEmpty()) "; berücksichtigt zusätzlich: " + extras.joinToString(", ") { EXTRA_LABELS[it] ?: it } else "")
         "mean" -> "Mittelwert aus $samples Messwerten" + (errorMean?.let { " (±${fmt(it)} °C)" } ?: "") +
             if (samples < minForModel) " – ab $minForModel Werten lernt das Skript die Lagen" else " – die Lagen bringen noch keine Verbesserung"
         else -> "noch zu wenige Messwerte ($samples von 3) – es gilt die feste Korrektur"
@@ -101,6 +123,13 @@ internal data class RoomTempModel(
 
     companion object {
         const val STALE_MS = 12 * 60_000L
+
+        val EXTRA_LABELS = mapOf(
+            "fanRest" to "Lüfter in der Pause",
+            "trendRun" to "Fühlertrend beim Heizen/Kühlen",
+            "trendRest" to "Fühlertrend in der Pause",
+            "outdoorOn" to "Außentemperatur im Betrieb",
+        )
 
         fun parse(o: JSONObject, updatedAtMillis: Long): RoomTempModel {
             val coverage = o.optJSONObject("coverage")?.let { c -> c.keys().asSequence().associateWith { c.optInt(it, 0) } }.orEmpty()
@@ -115,6 +144,8 @@ internal data class RoomTempModel(
                     it.optString("id"), temp, parseIso(it.optString("at")),
                     it.optDouble("battery").takeIf { b -> !b.isNaN() && !it.isNull("battery") }?.toInt(),
                     it.optDouble("threshold").takeIf { t -> !t.isNaN() && !it.isNull("threshold") },
+                    it.optDouble("humidity").takeIf { h -> !h.isNaN() && !it.isNull("humidity") },
+                    if (it.isNull("humidityAt")) 0L else parseIso(it.optString("humidityAt")),
                 )
             }
             return RoomTempModel(
@@ -134,6 +165,7 @@ internal data class RoomTempModel(
                 handSamples = o.optInt("handSamples", o.optInt("samples", 0)),
                 sensorSamples = o.optInt("sensorSamples", 0),
                 accuracy = RoomAccuracy.parse(o.optJSONObject("accuracy")),
+                extras = o.optJSONArray("extras")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
             )
         }
 
@@ -331,7 +363,9 @@ internal fun RoomTempDialog(
                     val minutes = ((System.currentTimeMillis() - sensor.atMillis) / 60_000L).coerceAtLeast(0)
                     val ago = if (minutes < 60) "vor $minutes min" else "vor ${minutes / 60} h ${minutes % 60} min"
                     Text(
-                        "Raumthermometer: ${RoomTempModel.fmt(sensor.temp)} °C ($ago)" + (sensor.battery?.let { " · Batterie $it %" } ?: ""),
+                        "Raumthermometer: ${RoomTempModel.fmt(sensor.temp)} °C ($ago)" +
+                            (sensor.currentHumidity()?.let { " · Luftfeuchtigkeit ${RoomSensorReading.fmtHumidity(it)}" } ?: "") +
+                            (sensor.battery?.let { " · Batterie $it %" } ?: ""),
                         color = DialogText
                     )
                     if (!sensor.fresh()) Text("Das Raumthermometer hat sich länger als 2 Stunden nicht gemeldet – angezeigt wird der gelernte Wert.", color = Color(0xFFB3261E), fontSize = 13.sp)

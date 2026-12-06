@@ -1462,6 +1462,10 @@ private fun TemperatureCard(
                 ) {
                     Text("INNEN", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(shownIndoor?.let { String.format(Locale.GERMANY, "%.1f°", it) } ?: "—", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    // Luftfeuchtigkeit vom Shelly (seit 0.5.120), nur wenn frisch gemeldet – ohne Shelly nichts.
+                    model?.takeIf { System.currentTimeMillis() - it.updatedAtMillis <= RoomTempModel.STALE_MS }?.sensor?.currentHumidity()?.let { h ->
+                        Text("💧 " + RoomSensorReading.fmtHumidity(h), color = Muted, fontSize = 10.sp)
+                    }
                     // Vergleich (nur Admin, in den Einstellungen schaltbar): was ohne Shelly angezeigt würde.
                     if (roomTemp?.compare == true && sensorNow != null && learned != null) state?.indoorTemp?.let { raw ->
                         val fromLearning = raw - learned
