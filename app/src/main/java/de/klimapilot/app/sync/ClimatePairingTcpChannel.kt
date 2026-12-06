@@ -33,13 +33,7 @@ internal object ClimatePairingTcpChannel {
             consumed = true
             server.soTimeout = LISTENER_TIMEOUT_MS
             server.use { listener ->
-                listener.accept().use { socket ->
-                    socket.soTimeout = READ_TIMEOUT_MS
-                    val response = readFrame(socket)
-                    val acknowledgement = createAcknowledgement(response)
-                    writeFrame(socket, acknowledgement)
-                    return acknowledgement
-                }
+                listener.accept().use { socket -> return serveAccepted(socket, createAcknowledgement) }
             }
         }
 
@@ -77,10 +71,28 @@ internal object ClimatePairingTcpChannel {
         val socket = socketFactory.createSocket()
         socket.use {
             it.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            it.soTimeout = READ_TIMEOUT_MS
-            writeFrame(it, responsePayload)
-            return readFrame(it)
+            return exchangeConnected(it, responsePayload)
         }
+    }
+
+    /**
+     * Inviter side on an accepted socket: read one response, let the caller verify it and create the
+     * ACK, send the ACK back. Separate from [Listener.acceptOnce] so the frame handling can be tested
+     * on loopback (the listener itself only binds private WLAN addresses).
+     */
+    internal fun serveAccepted(socket: Socket, createAcknowledgement: (String) -> String): String {
+        socket.soTimeout = READ_TIMEOUT_MS
+        val response = readFrame(socket)
+        val acknowledgement = createAcknowledgement(response)
+        writeFrame(socket, acknowledgement)
+        return acknowledgement
+    }
+
+    /** Responder side on a connected socket: send the response, wait for the ACK. */
+    internal fun exchangeConnected(socket: Socket, responsePayload: String): String {
+        socket.soTimeout = READ_TIMEOUT_MS
+        writeFrame(socket, responsePayload)
+        return readFrame(socket)
     }
 
     private fun readFrame(socket: Socket): String {

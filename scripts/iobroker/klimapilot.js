@@ -719,6 +719,22 @@ const ROOM_MIN_MODEL = 8;   // ab 8 Messwerten: Modell, wenn es in der Kreuzprü
 const ROOM_THAW_MS = 10 * 60000; // Abtauen + Nachlauf, in dem der Fühler nicht zählt
 const ROOM_FEATURES = ['on', 'heat', 'comp', 'runFresh', 'restFresh', 'offFresh', 'trend', 'outdoor', 'fan', 'setDiff', 'other', 'otherOff'];
 const ROOM_LAMBDAS = [0.3, 1, 3, 10, 30];
+/**
+ * Zusatzmerkmale (seit 0.5.120), alle aus den gespeicherten Merkmalen `f` berechnet – gelten damit auch
+ * für alle alten Messwerte. Sie werden nicht einfach eingeschaltet: Das Skript nimmt ein Zusatzmerkmal nur,
+ * wenn es in der Kreuzprüfung mit den echten Messwerten der Anlage um mindestens ROOM_EXTRA_GAIN °C
+ * besser trifft (schrittweise Auswahl). Ohne Gewinn bleibt das Modell wie bisher.
+ */
+const ROOM_EXTRA_FEATURES = {
+    fanRest: f => (Number(f.fan) || 0) * (Number(f.on) || 0) * (1 - (Number(f.comp) || 0)),   // Lüfter × Pause
+    trendRun: f => (Number(f.trend) || 0) * (Number(f.comp) || 0),                          // Fühlertrend, während der Raum anfordert
+    trendRest: f => (Number(f.trend) || 0) * (Number(f.on) || 0) * (1 - (Number(f.comp) || 0)), // Fühlertrend in der Pause
+    outdoorOn: f => (Number(f.outdoor) || 0) * (Number(f.on) || 0),                         // Außentemperatur wirkt im Betrieb anders
+};
+const ROOM_EXTRA_GAIN = 0.02;
+const ROOM_EXTRA_RECHECK_MS = 6 * 3600 * 1000; // Auswahl höchstens alle 6 h neu (Rechenzeit), sonst die gemerkte
+const roomExtraChoice = {}; // airconId → { extras, at, n }
+const roomVector = (f, extras) => ROOM_FEATURES.map(name => Number(f[name]) || 0).concat((extras || []).map(name => ROOM_EXTRA_FEATURES[name](f)));
 const MODE_NAMES = { HEAT: 'Heizen', COOL: 'Kühlen', DRY: 'Trocknen', FAN: 'Lüfter', AUTO: 'Auto' };
 
 const roomTrack = {};   // airconId → { power, comp, powerSince, compSince, raws, raw, stat, at }
@@ -928,19 +944,47 @@ function roomFit(airconId, samples) {
         fit.cvMean = crossValidate(usable.map(() => [0]), y, null, W).mean;
     }
     if (n >= ROOM_MIN_MODEL) {
-        const X = usable.map(s => ROOM_FEATURES.map(name => Number(s.f[name]) || 0));
-        let best = null;
-        for (const lambda of ROOM_LAMBDAS) {
-            const cv = crossValidate(X, y, lambda, W);
-            if (!best || cv.model < best.cv) best = { lambda, cv: cv.model };
+        const evaluate = extras => {
+            const X = usable.map(s => roomVector(s.f, extras));
+            let best = null;
+            for (const lambda of ROOM_LAMBDAS) {
+                const cv = crossValidate(X, y, lambda, W);
+                if (!best || cv.model < best.cv) best = { lambda, cv: cv.model, X, extras };
+            }
+            return best;
+        };
+        let best = evaluate([]);
+        fit.cvBase = best.cv;
+        // Zusatzmerkmale schrittweise prüfen (nur alle 6 h oder bei deutlich mehr Werten, sonst die gemerkte Wahl).
+        const prev = roomExtraChoice[airconId];
+        const t = Date.now();
+        if (!prev || t - prev.at >= ROOM_EXTRA_RECHECK_MS || n >= prev.n * 1.2 + 5) {
+            let chosen = [];
+            for (;;) {
+                let step = null;
+                for (const name of Object.keys(ROOM_EXTRA_FEATURES)) {
+                    if (chosen.includes(name)) continue;
+                    const r = evaluate(chosen.concat(name));
+                    if (r.cv <= best.cv - ROOM_EXTRA_GAIN && (!step || r.cv < step.cv)) step = r;
+                }
+                if (!step) break;
+                best = step;
+                chosen = step.extras;
+            }
+            roomExtraChoice[airconId] = { extras: chosen, at: t, n };
+        } else if (prev.extras.length) {
+            const r = evaluate(prev.extras);
+            if (r.cv < best.cv) best = r;
         }
+        fit.extras = best.extras;
         fit.cvModel = best.cv;
         fit.lambda = best.lambda;
         // Nur übernehmen, wenn das Modell spürbar besser trifft als der einfache Mittelwert.
         if (best.cv < fit.cvMean - 0.05) {
             fit.using = 'model';
-            fit.ridge = ridgeFit(X, y, best.lambda, W);
-            fit.weights = Object.fromEntries(ROOM_FEATURES.map((name, j) => [name, Math.round(fit.ridge.w[j] / fit.ridge.sd[j] * 1000) / 1000]));
+            fit.ridge = ridgeFit(best.X, y, best.lambda, W);
+            const names = ROOM_FEATURES.concat(best.extras);
+            fit.weights = Object.fromEntries(names.map((name, j) => [name, Math.round(fit.ridge.w[j] / fit.ridge.sd[j] * 1000) / 1000]));
         }
     }
     roomFits[airconId] = fit;
@@ -948,7 +992,7 @@ function roomFit(airconId, samples) {
 
 function roomOffset(fit, f) {
     if (!fit || fit.using === 'none') return null;
-    const raw = fit.using === 'model' ? ridgePredict(fit.ridge, ROOM_FEATURES.map(name => f[name])) : fit.mean;
+    const raw = fit.using === 'model' ? ridgePredict(fit.ridge, roomVector(f, fit.extras)) : fit.mean;
     // Nie weiter hinaus raten als 1 °C über die bisher gemessenen Abweichungen.
     return Math.round(clamp(raw, fit.min - 1, fit.max + 1) * 10) / 10;
 }
@@ -1177,14 +1221,32 @@ function roomSensorThin(list, scenario) {
     list.splice(list.indexOf(worst.a), 1);
 }
 
+/**
+ * Zusatzwerte eines Shelly-Raumthermometers neben der Temperatur: Batterie, Meldeschwelle und
+ * (seit 0.5.120) relative Luftfeuchtigkeit samt Zeitpunkt. Nur Lesen aus dem Shelly-Adapter, keine
+ * Anfrage an die Anlagen. Fehlt ein Datenpunkt, bleibt der vorige Wert (bzw. null).
+ */
+async function roomSensorExtras(tempId, prev) {
+    const prefix = tempId.replace(/\.Temperature0\.Celsius$/, '');
+    const read = async name => { try { const x = await getStateAsync(`${prefix}.${name}`); return x && typeof x.val === 'number' ? x : null; } catch (e) { return null; } };
+    const p = prev || {};
+    const battery = await read('DevicePower0.BatteryPercent');
+    const threshold = await read('Temperature0.ReportThreshold');
+    const humidity = await read('Humidity0.Relative');
+    return {
+        battery: battery ? battery.val : (p.battery ?? null),
+        threshold: threshold ? threshold.val : (p.threshold ?? null),
+        humidity: humidity ? humidity.val : (p.humidity ?? null),
+        humidityAt: humidity ? humidity.ts : (p.humidityAt ?? null),
+    };
+}
+
 async function roomSensorObserve(unit, stat, now) {
     const id = await roomSensorId(unit);
     if (!id) { delete roomSensorNow[unit.airconId]; return; }
     const st = await getStateAsync(id);
     if (!st || typeof st.val !== 'number') return;
-    const prefix = id.replace(/\.Temperature0\.Celsius$/, '');
-    const extra = async name => { try { const x = await getStateAsync(`${prefix}.${name}`); return x && typeof x.val === 'number' ? x.val : null; } catch (e) { return null; } };
-    const reading = { id, temp: st.val, at: st.ts, battery: await extra('DevicePower0.BatteryPercent'), threshold: await extra('Temperature0.ReportThreshold') };
+    const reading = Object.assign({ id, temp: st.val, at: st.ts }, await roomSensorExtras(id, roomSensorNow[unit.airconId]));
     roomSensorNow[unit.airconId] = reading;
     const t = now.getTime();
     const age = t - reading.at;
@@ -1239,12 +1301,16 @@ async function roomPublish() {
                 errorMean: typeof fit.cvMean === 'number' ? Math.round(fit.cvMean * 100) / 100 : null,
                 minForModel: ROOM_MIN_MODEL,
                 weights: fit.weights || null,
+                extras: fit.using === 'model' && fit.extras ? fit.extras : [],
+                errorBase: typeof fit.cvBase === 'number' ? Math.round(fit.cvBase * 100) / 100 : null,
                 last: (() => { const h = hand[hand.length - 1]; return h ? { id: h.id, at: h.at, thermo: h.thermo, raw: h.raw } : null; })(),
                 handSamples: hand.length,
                 sensorSamples: sensorList.length,
                 sensor: roomSensorNow[id] ? {
                     id: roomSensorNow[id].id, temp: roomSensorNow[id].temp, at: new Date(roomSensorNow[id].at).toISOString(),
                     battery: roomSensorNow[id].battery, threshold: roomSensorNow[id].threshold,
+                    humidity: typeof roomSensorNow[id].humidity === 'number' ? Math.round(roomSensorNow[id].humidity * 10) / 10 : null,
+                    humidityAt: roomSensorNow[id].humidityAt ? new Date(roomSensorNow[id].humidityAt).toISOString() : null,
                 } : null,
                 input: roomResults[id] || null,
                 accuracy: Array.isArray(accuracyData.units[id]) && accuracyData.units[id].length ? roomAccuracySummary(accuracyData.units[id], t) : null,
@@ -1356,20 +1422,23 @@ async function roomStart() {
     });
     // Seit 0.5.119: Neue Shelly-Meldung sofort an die App weitergeben (nur Anzeige, keine Anfrage an die
     // Anlagen, Lernen unverändert in der 5-min-Runde). Vorher sah die App den Wert erst nach bis zu ~6 min.
-    on({ id: /^shelly\.\d+\..+\.Temperature0\.Celsius$/, change: 'any', ack: true }, async obj => {
+    // Seit 0.5.120 ebenso eine neue Luftfeuchtigkeit (Humidity0.Relative desselben Shellys).
+    on({ id: /^shelly\.\d+\..+\.(Temperature0\.Celsius|Humidity0\.Relative)$/, change: 'any', ack: true }, async obj => {
         try {
             if (!obj.state || typeof obj.state.val !== 'number' || !(await isOwner())) return;
+            const tempId = obj.id.replace(/\.Humidity0\.Relative$/, '.Temperature0.Celsius');
             let changed = false;
             for (const unit of await units()) {
-                if (await roomSensorId(unit) !== obj.id) continue;
+                if (await roomSensorId(unit) !== tempId) continue;
                 const prev = roomSensorNow[unit.airconId] || {};
-                const prefix = obj.id.replace(/\.Temperature0\.Celsius$/, '');
-                const extra = async (name, old) => { try { const x = await getStateAsync(`${prefix}.${name}`); return x && typeof x.val === 'number' ? x.val : old; } catch (e) { return old; } };
-                roomSensorNow[unit.airconId] = {
-                    id: obj.id, temp: obj.state.val, at: obj.state.ts,
-                    battery: await extra('DevicePower0.BatteryPercent', prev.battery ?? null),
-                    threshold: await extra('Temperature0.ReportThreshold', prev.threshold ?? null),
-                };
+                let temp = prev.temp, at = prev.at;
+                if (tempId === obj.id) { temp = obj.state.val; at = obj.state.ts; }
+                else if (typeof temp !== 'number') {
+                    const st = await getStateAsync(tempId);
+                    if (!st || typeof st.val !== 'number') continue;
+                    temp = st.val; at = st.ts;
+                }
+                roomSensorNow[unit.airconId] = Object.assign({ id: tempId, temp, at }, await roomSensorExtras(tempId, prev));
                 changed = true;
             }
             if (changed) await roomPublish();
