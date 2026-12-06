@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.122 – 06.12.2026
+- ioBroker-Skript aktualisieren: Scheitert das Einspielen, nachdem das alte Skript schon angehalten wurde, startet die App das alte Skript sofort wieder – Zeitpläne laufen also weiter. Die Fehlermeldung nennt jetzt den Schritt, an dem es hängt, und die App wartet länger auf ioBroker (45 s statt 20 s).
+
 ## 0.5.121 – 06.12.2026
 - Luftfeuchtigkeit: wurde nicht angezeigt, wenn sie sich länger nicht geändert hatte (der Shelly-Adapter erneuert dann ihren Zeitstempel nicht). Sie gilt jetzt als aktuell, solange sich der Shelly meldet.
 

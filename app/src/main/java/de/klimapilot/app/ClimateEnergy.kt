@@ -389,13 +389,19 @@ internal class EnergyScriptInstaller(private val context: Context) {
         val source = runCatching { source() }.getOrElse { callback(false, "Skript fehlt in der App."); return }
         val socket = IoBrokerLease(url)
         val done = AtomicBoolean(false)
+        // Seit 0.5.122: Schritt merken (Fehlermeldung nennt ihn) und ein von uns angehaltenes Skript bei
+        // einem Fehler wieder starten – ein gescheitertes Update darf das laufende Skript nie stoppen.
+        var step = "Verbindung"
+        var stoppedByUs = false
         fun finish(ok: Boolean, message: String) {
             if (!done.compareAndSet(false, true)) return
             runCatching { socket.off() }
             runCatching { socket.disconnect() }
-            main.post { callback(ok, message) }
+            if (!ok && stoppedByUs) restartStopped(url)
+            main.post { callback(ok, message + if (!ok && stoppedByUs) " Das bisherige Skript wird wieder gestartet." else "") }
         }
-        main.postDelayed({ finish(false, "ioBroker antwortet nicht.") }, 20_000)
+        main.postDelayed({ finish(false, "ioBroker antwortet nicht (Schritt: $step).") }, 45_000)
+        socket.on("disconnect") { finish(false, "Verbindung zu ioBroker abgebrochen (Schritt: $step).") }
         fun err(args: Array<Any?>) = args.firstOrNull()?.takeUnless { it == JSONObject.NULL }
         fun asJson(raw: Any?): JSONObject? = when (raw) {
             is JSONObject -> raw
@@ -409,6 +415,7 @@ internal class EnergyScriptInstaller(private val context: Context) {
          * and the result says so, so it can be deleted by hand.
          */
         fun disableOtherCopies(message: String) {
+            step = "alte Kopien prüfen"
             val params = JSONObject().put("startkey", "script.js.").put("endkey", "script.js.\u9999")
             socket.emit("getObjectView", "system", "script", params, IoBrokerAck viewCallback@{ args ->
                 val rows = asJson(args.getOrNull(1))?.optJSONArray("rows")
@@ -468,8 +475,10 @@ internal class EnergyScriptInstaller(private val context: Context) {
                     .put("verbose", false))
                 .put("native", JSONObject())
             fun store() {
+                step = "Skript schreiben"
                 socket.emit("setObject", SCRIPT_ID, definition, IoBrokerAck setCallback@{ setArgs ->
                     if (err(setArgs) != null) { finish(false, "Skript konnte nicht angelegt werden: ${err(setArgs)}"); return@setCallback }
+                    stoppedByUs = false
                     disableOtherCopies(if (existing == null) "KlimaPilot-Skript eingerichtet und gestartet." else "KlimaPilot-Skript aktualisiert.")
                 })
             }
@@ -477,13 +486,17 @@ internal class EnergyScriptInstaller(private val context: Context) {
             // no old run keeps going next to the new one.
             if (common != null && common.optBoolean("enabled")) {
                 val stop = JSONObject().put("common", JSONObject().put("enabled", false))
+                step = "Skript anhalten"
+                stoppedByUs = true
                 socket.emit("extendObject", SCRIPT_ID, stop, IoBrokerAck { main.postDelayed({ if (!done.get()) store() }, 3_000) })
             } else store()
         }
 
         socket.on("connect") {
+            step = "Anmeldung"
             socket.emit("authenticate", IoBrokerAck authCallback@{ authArgs ->
                 IoBrokerMessages.authError(authArgs)?.let { finish(false, it); return@authCallback }
+                step = "Skript lesen"
                 socket.emit("getObject", SCRIPT_ID, IoBrokerAck getCallback@{ getArgs ->
                     val existing = asJson(getArgs.getOrNull(1))
                     if (updateOnly && existing == null) {
@@ -500,6 +513,29 @@ internal class EnergyScriptInstaller(private val context: Context) {
         }
         socket.on("connect_error") { args -> finish(false, IoBrokerMessages.connectError(args)) }
         socket.connect()
+    }
+
+    /** Startet das Skript wieder, nachdem ein Update es angehalten hatte und dann scheiterte (eigene Verbindung). */
+    private fun restartStopped(url: String) {
+        val socket = IoBrokerLease(url)
+        val done = AtomicBoolean(false)
+        fun end(message: String) {
+            if (!done.compareAndSet(false, true)) return
+            runCatching { socket.off() }
+            runCatching { socket.disconnect() }
+            EventJournal.log("ioBroker", "Skript", message)
+        }
+        main.postDelayed({ end("Wiederstart des bisherigen Skripts: ioBroker antwortet nicht – bitte in ioBroker starten.") }, 30_000)
+        socket.on("connect") {
+            socket.emit("authenticate", IoBrokerAck authCallback@{ authArgs ->
+                IoBrokerMessages.authError(authArgs)?.let { end("Wiederstart des bisherigen Skripts: $it"); return@authCallback }
+                val start = JSONObject().put("common", JSONObject().put("enabled", true))
+                socket.emit("extendObject", SCRIPT_ID, start, IoBrokerAck { args ->
+                    end(if (args.firstOrNull()?.takeUnless { it == JSONObject.NULL } == null) "Bisheriges Skript wieder gestartet." else "Wiederstart des bisherigen Skripts fehlgeschlagen – bitte in ioBroker starten.")
+                })
+            })
+        }
+        main.post { socket.connect() }
     }
 
     companion object {
