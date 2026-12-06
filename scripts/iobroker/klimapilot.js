@@ -1310,7 +1310,11 @@ async function roomPublish() {
                     id: roomSensorNow[id].id, temp: roomSensorNow[id].temp, at: new Date(roomSensorNow[id].at).toISOString(),
                     battery: roomSensorNow[id].battery, threshold: roomSensorNow[id].threshold,
                     humidity: typeof roomSensorNow[id].humidity === 'number' ? Math.round(roomSensorNow[id].humidity * 10) / 10 : null,
-                    humidityAt: roomSensorNow[id].humidityAt ? new Date(roomSensorNow[id].humidityAt).toISOString() : null,
+                    // Der Shelly schickt bei jeder Meldung alle Werte; unveränderte Werte schreibt der Adapter aber
+                    // nicht neu, deren Zeitstempel bleibt alt (Meldeschwelle Feuchte 5 %). Daher gilt die Feuchte als
+                    // aktuell, solange sich der Shelly selbst gemeldet hat (seit 0.5.121).
+                    humidityAt: typeof roomSensorNow[id].humidity === 'number'
+                        ? new Date(Math.max(roomSensorNow[id].humidityAt || 0, roomSensorNow[id].at || 0)).toISOString() : null,
                 } : null,
                 input: roomResults[id] || null,
                 accuracy: Array.isArray(accuracyData.units[id]) && accuracyData.units[id].length ? roomAccuracySummary(accuracyData.units[id], t) : null,

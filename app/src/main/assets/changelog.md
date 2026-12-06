@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.121 – 06.12.2026
+- Luftfeuchtigkeit: wurde nicht angezeigt, wenn sie sich länger nicht geändert hatte (der Shelly-Adapter erneuert dann ihren Zeitstempel nicht). Sie gilt jetzt als aktuell, solange sich der Shelly meldet.
+
 ## 0.5.120 – 06.12.2026
 - Luftfeuchtigkeit: Hat ein Raum ein Shelly-Raumthermometer, steht unter „Innen“ jetzt auch die Luftfeuchtigkeit (💧). Ohne Shelly oder ohne aktuelle Meldung wird nichts angezeigt. Keine zusätzlichen Anfragen an die Klimaanlagen.
 - Geräte koppeln: Gekoppelte Handys stehen jetzt in der Liste und lassen sich einzeln entfernen (mit Rückfrage).
