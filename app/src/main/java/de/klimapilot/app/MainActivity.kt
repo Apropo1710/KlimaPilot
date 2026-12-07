@@ -1017,6 +1017,8 @@ private fun StartupUpdateCheck(appVersion: String, onOpenSettings: () -> Unit) {
     var availableVersion by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        // Seit 0.5.125: in der Update-Kachel abschaltbar (je Handy).
+        if (!StartupUpdateSetting.enabled(context)) return@LaunchedEffect
         try {
             val release = GithubUpdates.latestRelease(context)
             val installed = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
