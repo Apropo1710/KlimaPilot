@@ -71,4 +71,20 @@ class RoomTempModelTest {
         assertEquals(listOf("fanRest"), model.extras)
         assert(model.describe().contains("Lüfter in der Pause"))
     }
+
+    @Test
+    fun seasonPrefixAndTotalsForDeletion() {
+        val o = JSONObject(json).put("season", "cool").put("handSamples", 0).put("sensorSamples", 12)
+            .put("handSamplesTotal", 30).put("sensorSamplesTotal", 400)
+        val model = RoomTempModel.parse(o, 0L)
+        assertEquals("cool", model.season)
+        assertEquals(30, model.handSamplesTotal)
+        assertEquals(400, model.sensorSamplesTotal)
+        assert(model.describe().startsWith("Kühlen: gelernt aus 12 Messwerten"))
+        // Ältere Skripte ohne Jahreszeit: kein Präfix, Gesamtzahlen = bisherige Zahlen.
+        val old = RoomTempModel.parse(JSONObject(json).put("handSamples", 5), 0L)
+        assertEquals("", old.season)
+        assertEquals(5, old.handSamplesTotal)
+        assert(old.describe().startsWith("gelernt aus"))
+    }
 }

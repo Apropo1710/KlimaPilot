@@ -710,7 +710,9 @@ const ROOM_MODEL_ID = `${ROOM_ROOT}.model`;
 const ROOM_TRACK_ID = `${ROOM_ROOT}.track`;
 // Messwerte verfallen nie mit der Zeit. Nur wenn eine Lage (z. B. „Heizen, Pause lang“) mehr als
 // ROOM_MAX_PER_SCENARIO Werte hat, ersetzt ein neuer Wert den ältesten derselben Lage – so verdrängen
-// Sommerwerte (Kühlen) nie die Winterwerte (Heizen) und umgekehrt.
+// Sommerwerte (Kühlen) nie die Winterwerte (Heizen) und umgekehrt. Seit 0.5.123 tragen auch die Aus-Lagen
+// den zuletzt eingestellten Modus („Aus (nach Heizen)“), und Heizen und Kühlen haben je ein eigenes Modell
+// (roomSeason): Der Fühler verhält sich beim Kühlen anders, ein gemeinsames Modell würde beide verwässern.
 const ROOM_MAX_PER_SCENARIO = 100;
 const ROOM_MIN_MEAN = 3;    // ab 3 Messwerten: Mittelwert
 const ROOM_MIN_MODEL = 8;   // ab 8 Messwerten: Modell, wenn es in der Kreuzprüfung besser trifft
@@ -733,12 +735,35 @@ const ROOM_EXTRA_FEATURES = {
 };
 const ROOM_EXTRA_GAIN = 0.02;
 const ROOM_EXTRA_RECHECK_MS = 6 * 3600 * 1000; // Auswahl höchstens alle 6 h neu (Rechenzeit), sonst die gemerkte
-const roomExtraChoice = {}; // airconId → { extras, at, n }
+const roomExtraChoice = {}; // "airconId|heat" bzw. "airconId|cool" → { extras, at, n }
 const roomVector = (f, extras) => ROOM_FEATURES.map(name => Number(f[name]) || 0).concat((extras || []).map(name => ROOM_EXTRA_FEATURES[name](f)));
 const MODE_NAMES = { HEAT: 'Heizen', COOL: 'Kühlen', DRY: 'Trocknen', FAN: 'Lüfter', AUTO: 'Auto' };
+const SEASON_NAMES = { heat: 'Heizen', cool: 'Kühlen' };
+// Auto/Lüfter (und alte Werte ohne Modus) ordnet die Außentemperatur zu: ab 18 °C Kühlen, sonst Heizen.
+const ROOM_COOL_OUTDOOR = 18;
+
+/**
+ * Lernmodell eines Zustands (seit 0.5.123): „cool“ bei Kühlen/Trocknen, „heat“ bei Heizen, sonst nach
+ * Außentemperatur. Gilt auch bei ausgeschalteter Anlage – sie behält den eingestellten Modus.
+ */
+function roomSeasonOf(mode, outdoor) {
+    if (mode === 'COOL' || mode === 'DRY') return 'cool';
+    if (mode === 'HEAT') return 'heat';
+    return typeof outdoor === 'number' && outdoor >= ROOM_COOL_OUTDOOR ? 'cool' : 'heat';
+}
+
+/** Lernmodell eines gespeicherten Messwerts – aus dem Rohzustand `ctx` (seit 0.5.77), sonst aus den Merkmalen. */
+function roomSampleSeason(s) {
+    const ctx = s && s.ctx;
+    const mode = ctx && ctx.mode ? ctx.mode : (s && s.f && Number(s.f.heat) ? 'HEAT' : null);
+    const outdoor = ctx && typeof ctx.outdoor === 'number' ? ctx.outdoor : (s && s.f && typeof s.f.outdoor === 'number' ? s.f.outdoor : null);
+    return roomSeasonOf(mode, outdoor);
+}
+
+const roomTrackSeason = tr => tr && tr.stat ? roomSeasonOf(tr.stat.mode, tr.stat.outdoorTemp) : 'heat';
 
 const roomTrack = {};   // airconId → { power, comp, powerSince, compSince, raws, raw, stat, at }
-const roomFits = {};    // airconId → gelerntes Modell
+const roomFits = {};    // airconId → { heat, cool } gelernte Modelle
 const roomResults = {}; // airconId → Ergebnis der letzten Eingabe
 let roomTrackLoaded = false;
 
@@ -836,13 +861,16 @@ function roomFeatures(tr, t) {
  * „aktiv“ = dieser Raum fordert Wärme/Kälte an (Statusbit je Innengerät). Am gemeinsamen
  * Außengerät kann der Verdichter auch für den anderen Raum laufen, daher nicht „Verdichter“.
  */
-function roomScenarioRename(label) {
-    return label.replace(', Verdichter startet', ', aktiv seit kurzem').replace(', Verdichter läuft', ', aktiv länger');
+/** Alte Lage-Namen umbenennen: bis 0.5.74 „Verdichter …“, bis 0.5.122 Aus-Lagen ohne Modus. */
+function roomScenarioRename(label, sample) {
+    const renamed = label.replace(', Verdichter startet', ', aktiv seit kurzem').replace(', Verdichter läuft', ', aktiv länger');
+    if (renamed === 'Aus' || renamed === 'Aus, kürzlich abgeschaltet') return `${renamed} (nach ${SEASON_NAMES[roomSampleSeason(sample)]})`;
+    return renamed;
 }
 
 function roomScenario(tr, t) {
     const s = tr.stat;
-    if (!s.power) return roomMinutes(tr.powerSince, t) < 30 ? 'Aus, kürzlich abgeschaltet' : 'Aus';
+    if (!s.power) return `${roomMinutes(tr.powerSince, t) < 30 ? 'Aus, kürzlich abgeschaltet' : 'Aus'} (nach ${SEASON_NAMES[roomTrackSeason(tr)]})`;
     const mode = MODE_NAMES[s.mode] || 'An';
     if (s.mode === 'FAN') return mode;
     if (tr.comp) return `${mode}, aktiv ${roomMinutes(tr.compSince, t) < 10 ? 'seit kurzem' : 'länger'}`;
@@ -850,8 +878,9 @@ function roomScenario(tr, t) {
 }
 
 function roomScenarioList(tr) {
-    const mode = tr && tr.stat && tr.stat.power && MODE_NAMES[tr.stat.mode] && tr.stat.mode !== 'FAN' ? MODE_NAMES[tr.stat.mode] : 'Heizen';
-    return ['Aus', 'Aus, kürzlich abgeschaltet', `${mode}, aktiv seit kurzem`, `${mode}, aktiv länger`, `${mode}, Pause kurz`, `${mode}, Pause lang`];
+    const season = SEASON_NAMES[roomTrackSeason(tr)];
+    const mode = tr && tr.stat && tr.stat.power && MODE_NAMES[tr.stat.mode] && tr.stat.mode !== 'FAN' ? MODE_NAMES[tr.stat.mode] : season;
+    return [`Aus (nach ${season})`, `Aus, kürzlich abgeschaltet (nach ${season})`, `${mode}, aktiv seit kurzem`, `${mode}, aktiv länger`, `${mode}, Pause kurz`, `${mode}, Pause lang`];
 }
 
 /** Löst A·x = b (A symmetrisch positiv definit) per Gauß-Elimination mit Pivotsuche. */
@@ -931,7 +960,17 @@ function roomSampleWeight(s) {
     return Math.max(0.2, Math.min(1, 600000 / Math.max(s.age, 1)));
 }
 
+/** Lernt je Anlage ein Modell fürs Heizen und eins fürs Kühlen (seit 0.5.123), jeweils nur aus den passenden Werten. */
 function roomFit(airconId, samples) {
+    const groups = { heat: [], cool: [] };
+    for (const s of samples) if (s) groups[roomSampleSeason(s)].push(s);
+    roomFits[airconId] = { heat: roomFitSeason(`${airconId}|heat`, groups.heat), cool: roomFitSeason(`${airconId}|cool`, groups.cool) };
+}
+
+/** Modell der Jahreszeit, in der die Anlage gerade ist (oder null). */
+const roomFitFor = (airconId, tr) => roomFits[airconId] ? roomFits[airconId][roomTrackSeason(tr)] : null;
+
+function roomFitSeason(key, samples) {
     const usable = samples.filter(s => s && s.f && typeof s.offset === 'number');
     const n = usable.length;
     const y = usable.map(s => s.offset);
@@ -956,7 +995,7 @@ function roomFit(airconId, samples) {
         let best = evaluate([]);
         fit.cvBase = best.cv;
         // Zusatzmerkmale schrittweise prüfen (nur alle 6 h oder bei deutlich mehr Werten, sonst die gemerkte Wahl).
-        const prev = roomExtraChoice[airconId];
+        const prev = roomExtraChoice[key];
         const t = Date.now();
         if (!prev || t - prev.at >= ROOM_EXTRA_RECHECK_MS || n >= prev.n * 1.2 + 5) {
             let chosen = [];
@@ -971,7 +1010,7 @@ function roomFit(airconId, samples) {
                 best = step;
                 chosen = step.extras;
             }
-            roomExtraChoice[airconId] = { extras: chosen, at: t, n };
+            roomExtraChoice[key] = { extras: chosen, at: t, n };
         } else if (prev.extras.length) {
             const r = evaluate(prev.extras);
             if (r.cv < best.cv) best = r;
@@ -987,7 +1026,7 @@ function roomFit(airconId, samples) {
             fit.weights = Object.fromEntries(names.map((name, j) => [name, Math.round(fit.ridge.w[j] / fit.ridge.sd[j] * 1000) / 1000]));
         }
     }
-    roomFits[airconId] = fit;
+    return fit;
 }
 
 function roomOffset(fit, f) {
@@ -1003,7 +1042,7 @@ function roomShownTemp(id, t) {
     const sensor = typeof roomSensorNow !== 'undefined' && roomSensorNow[id];
     if (sensor && t - sensor.at <= ROOM_SENSOR_FRESH_MS) return Math.round(sensor.temp * 10) / 10;
     const tr = roomTrack[id];
-    const fit = roomFits[id];
+    const fit = roomFitFor(id, tr);
     if (!tr || !tr.stat || typeof tr.raw !== 'number' || !fit || t - tr.at > 10 * 60000) return null;
     const offset = roomOffset(fit, roomFeatures(tr, t));
     return offset === null ? null : Math.round((tr.raw - offset) * 10) / 10;
@@ -1019,7 +1058,7 @@ async function roomReadSamples() {
     data.units = data.units && typeof data.units === 'object' ? data.units : {};
     // Lagen hießen bis 0.5.74 „Verdichter startet/läuft“; das Statusbit gilt aber je Raum (Multisplit).
     for (const list of Object.values(data.units)) {
-        if (Array.isArray(list)) for (const sample of list) if (sample && typeof sample.scenario === 'string') sample.scenario = roomScenarioRename(sample.scenario);
+        if (Array.isArray(list)) for (const sample of list) if (sample && typeof sample.scenario === 'string') sample.scenario = roomScenarioRename(sample.scenario, sample);
     }
     roomSamplesCache = data;
     return data;
@@ -1032,6 +1071,22 @@ async function roomInput(text) {
     const data = await roomReadSamples();
     const list = data.units[input.airconId] = Array.isArray(data.units[input.airconId]) ? data.units[input.airconId] : [];
     const result = { id: input.id || '', at: new Date().toISOString(), ok: false, message: '' };
+    if (Array.isArray(input.restoreSensor)) {
+        // Seit 0.5.123: Shelly-Werte aus der Sicherung eines Handys – nur wenn ioBroker für die Anlage keine mehr hat.
+        // Nur Rückmeldung im Ereignisprotokoll, kein Ergebnis für den Dialog (der zeigt Eingaben von Hand).
+        const sensorData = await roomSensorSamples();
+        const there = Array.isArray(sensorData.units[input.airconId]) ? sensorData.units[input.airconId] : [];
+        const valid = input.restoreSensor.filter(x => x && typeof x.id === 'string' && typeof x.thermo === 'number' && typeof x.raw === 'number' && typeof x.offset === 'number' && x.f && typeof x.f === 'object');
+        if (there.length === 0 && valid.length) {
+            sensorData.units[input.airconId] = valid.map(x => Object.assign({}, x, { src: 'shelly', scenario: typeof x.scenario === 'string' ? roomScenarioRename(x.scenario, x) : '' }));
+            await setStateAsync(ROOM_SENSOR_SAMPLES_ID, JSON.stringify(sensorData), true);
+            eventLog(input.airconId, `Raumtemperatur: ${valid.length} Raumthermometer-Werte aus der Sicherung eines Handys wiederhergestellt`);
+            roomFit(input.airconId, await roomAllSamples(input.airconId));
+        }
+        await setStateAsync(ROOM_INPUT_ID, text, true);
+        await roomPublish();
+        return;
+    }
     if (Array.isArray(input.restore)) {
         // Wiederherstellung aus der Sicherung eines Handys – nur wenn ioBroker für die Anlage keine Werte mehr hat.
         // Seit 0.5.111: Werte von vor „Alle eingetragenen Werte löschen“ kommen aus keiner Handy-Sicherung zurück.
@@ -1041,7 +1096,7 @@ async function roomInput(text) {
         if (list.length > 0) result.message = 'Es sind bereits Messwerte vorhanden – nichts wiederhergestellt.';
         else if (!valid.length) result.message = 'Sicherung enthält keine gültigen Messwerte.';
         else {
-            data.units[input.airconId] = valid.map(x => Object.assign({}, x, { scenario: typeof x.scenario === 'string' ? roomScenarioRename(x.scenario) : '' }));
+            data.units[input.airconId] = valid.map(x => Object.assign({}, x, { scenario: typeof x.scenario === 'string' ? roomScenarioRename(x.scenario, x) : '' }));
             result.ok = true;
             result.message = `${valid.length} Messwerte aus der Sicherung wiederhergestellt.`;
             eventLog(input.airconId, `Raumtemperatur: ${valid.length} Messwerte aus der Sicherung eines Handys wiederhergestellt`);
@@ -1134,7 +1189,7 @@ async function roomAccuracyData() {
 
 async function roomAccuracyCheck(airconId, tr, t, thermo, sensorAt) {
     if (roomAccuracyChecked[airconId] === sensorAt || t - sensorAt > ROOM_ACCURACY_FRESH_MS) return;
-    const fit = roomFits[airconId];
+    const fit = roomFitFor(airconId, tr);
     if (!fit || fit.using === 'none') return;
     const offset = roomOffset(fit, roomFeatures(tr, t));
     if (offset === null) return;
@@ -1169,6 +1224,9 @@ async function roomSensorSamples() {
     await ensureJsonState(ROOM_SENSOR_SAMPLES_ID, 'KlimaPilot – Raumtemperatur: Shelly-Werte mit Anlagenzustand (intern)', { units: {} });
     const data = await readJson(ROOM_SENSOR_SAMPLES_ID) || {};
     data.units = data.units && typeof data.units === 'object' ? data.units : {};
+    for (const list of Object.values(data.units)) {
+        if (Array.isArray(list)) for (const sample of list) if (sample && typeof sample.scenario === 'string') sample.scenario = roomScenarioRename(sample.scenario, sample);
+    }
     roomSensorCache = data;
     return data;
 }
@@ -1284,13 +1342,16 @@ async function roomPublish() {
             const sensorList = sensorData.units[id] || [];
             const list = hand.concat(sensorList);
             if (!roomFits[id]) roomFit(id, list);
-            const fit = roomFits[id];
             const tr = roomTrack[id];
+            // Seit 0.5.123: Lernstand, Lagen und Zahlen der Jahreszeit, in der die Anlage gerade ist (Heizen/Kühlen).
+            const season = roomTrackSeason(tr);
+            const fit = roomFits[id][season];
             const fresh = tr && tr.stat && t - tr.at <= 10 * 60000;
+            const inSeason = s => s && roomSampleSeason(s) === season;
             const coverage = {};
-            for (const s of list) coverage[s.scenario] = (coverage[s.scenario] || 0) + 1;
-            const last = list[list.length - 1];
+            for (const s of list) if (inSeason(s)) coverage[s.scenario] = (coverage[s.scenario] || 0) + 1;
             out.units[id] = {
+                season,
                 using: fit.using,
                 samples: fit.n,
                 offset: fresh ? roomOffset(fit, roomFeatures(tr, t)) : null,
@@ -1304,8 +1365,10 @@ async function roomPublish() {
                 extras: fit.using === 'model' && fit.extras ? fit.extras : [],
                 errorBase: typeof fit.cvBase === 'number' ? Math.round(fit.cvBase * 100) / 100 : null,
                 last: (() => { const h = hand[hand.length - 1]; return h ? { id: h.id, at: h.at, thermo: h.thermo, raw: h.raw } : null; })(),
-                handSamples: hand.length,
-                sensorSamples: sensorList.length,
+                handSamples: hand.filter(inSeason).length,
+                sensorSamples: sensorList.filter(inSeason).length,
+                handSamplesTotal: hand.length,
+                sensorSamplesTotal: sensorList.length,
                 sensor: roomSensorNow[id] ? {
                     id: roomSensorNow[id].id, temp: roomSensorNow[id].temp, at: new Date(roomSensorNow[id].at).toISOString(),
                     battery: roomSensorNow[id].battery, threshold: roomSensorNow[id].threshold,

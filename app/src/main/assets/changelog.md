@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.123 – 07.12.2026
+- Raumtemperatur-Lernen: Heizen und Kühlen lernen jetzt getrennt. Bisher rechnete das Skript ein einziges Modell aus allen Werten – kämen im Sommer Kühlwerte dazu, würde der gelernte Wert fürs Heizen wieder ungenauer. Jetzt gibt es je Klimaanlage ein Modell fürs Heizen und eins fürs Kühlen; die Winterwerte bleiben unverändert und gelten nächsten Winter wieder. Alle bisherigen Werte werden automatisch richtig zugeordnet, nichts geht verloren.
+- Raumtemperatur-Dialog: zeigt, welches Modell gerade gilt („Heizen: …“ bzw. „Kühlen: …“), und die Lagen „Aus“ tragen jetzt den Modus („Aus (nach Heizen)“), damit Sommer- und Winterwerte sich nicht gegenseitig verdrängen.
+- Sicherung: Die Werte vom Raumthermometer werden jetzt wie die eingetragenen Werte auf den Handys gesichert und bei Verlust in ioBroker zurückgeschickt.
+
 ## 0.5.122 – 06.12.2026
 - ioBroker-Skript in Ordnern: Das KlimaPilot-Skript darf jetzt in einem Ordner liegen (z. B. „App“). Die App findet es dort und aktualisiert es an seinem Platz. Bisher suchte sie es nur direkt unter „common“ – nach dem Verschieben kam kein Update mehr an.
 - ioBroker-Skript aktualisieren: Scheitert das Einspielen, nachdem das alte Skript schon angehalten wurde, startet die App das alte Skript sofort wieder – Zeitpläne laufen also weiter. Die Fehlermeldung nennt jetzt den Schritt, an dem es hängt, und die App wartet länger auf ioBroker (45 s statt 20 s).

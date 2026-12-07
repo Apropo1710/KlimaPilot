@@ -104,7 +104,17 @@ internal data class RoomTempModel(
     val accuracy: RoomAccuracy? = null,
     /** Zusatzmerkmale, die das Skript nach der Kreuzprüfung verwendet (seit 0.5.120). */
     val extras: List<String> = emptyList(),
+    /**
+     * Lernmodell, in dem die Anlage gerade ist: "heat" oder "cool" (seit 0.5.123, vorher immer ein gemeinsames
+     * Modell → ""). Lernstand, Lagen und [handSamples]/[sensorSamples] gelten nur für dieses Modell.
+     */
+    val season: String = "",
+    /** Alle eingetragenen bzw. Raumthermometer-Werte der Anlage, über Heizen und Kühlen. */
+    val handSamplesTotal: Int = 0,
+    val sensorSamplesTotal: Int = 0,
 ) {
+    private val seasonPrefix: String get() = when (season) { "heat" -> "Heizen: "; "cool" -> "Kühlen: "; else -> "" }
+
     /** Shelly-Wert, wenn das Skript aktuell ist und der Shelly sich zuletzt gemeldet hat. */
     fun currentSensor(now: Long = System.currentTimeMillis()): RoomSensorReading? =
         sensor?.takeIf { now - updatedAtMillis <= STALE_MS && it.fresh(now) }
@@ -113,7 +123,7 @@ internal data class RoomTempModel(
     fun currentOffset(now: Long = System.currentTimeMillis()): Double? =
         offset?.takeIf { using != "none" && now - updatedAtMillis <= STALE_MS }
 
-    fun describe(): String = when (using) {
+    fun describe(): String = seasonPrefix + when (using) {
         "model" -> "gelernt aus $samples Messwerten" + (if (sensorSamples > 0) " ($handSamples eingetragen, $sensorSamples vom Raumthermometer)" else "") + " – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C" +
             (if (extras.isNotEmpty()) "; berücksichtigt zusätzlich: " + extras.joinToString(", ") { EXTRA_LABELS[it] ?: it } else "")
         "mean" -> "Mittelwert aus $samples Messwerten" + (errorMean?.let { " (±${fmt(it)} °C)" } ?: "") +
@@ -166,6 +176,9 @@ internal data class RoomTempModel(
                 sensorSamples = o.optInt("sensorSamples", 0),
                 accuracy = RoomAccuracy.parse(o.optJSONObject("accuracy")),
                 extras = o.optJSONArray("extras")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                season = o.optString("season", ""),
+                handSamplesTotal = o.optInt("handSamplesTotal", o.optInt("handSamples", o.optInt("samples", 0))),
+                sensorSamplesTotal = o.optInt("sensorSamplesTotal", o.optInt("sensorSamples", 0)),
             )
         }
 
@@ -220,9 +233,14 @@ internal class RoomTempIoBroker {
         }
 
     /** All stored thermometer readings per airconId (raw JSON, for the backup on the phone). */
-    fun loadSamples(address: String, callback: (JSONObject?, String?) -> Unit) =
+    fun loadSamples(address: String, callback: (JSONObject?, String?) -> Unit) = loadUnits(SAMPLES_ID, address, callback)
+
+    /** Gespeicherte Raumthermometer-Paare je airconId (seit 0.5.123 ebenfalls auf dem Handy gesichert). */
+    fun loadSensorSamples(address: String, callback: (JSONObject?, String?) -> Unit) = loadUnits(SENSOR_SAMPLES_ID, address, callback)
+
+    private fun loadUnits(stateId: String, address: String, callback: (JSONObject?, String?) -> Unit) =
         session<JSONObject>(address, callback) { socket, finish ->
-            socket.emit("getState", SAMPLES_ID, IoBrokerAck { args ->
+            socket.emit("getState", stateId, IoBrokerAck { args ->
                 val raw = (args.getOrNull(1) as? JSONObject)?.opt("val") as? String
                 finish(raw?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("units") ?: JSONObject(), null)
             })
@@ -319,6 +337,7 @@ internal class RoomTempIoBroker {
         const val PROBE_RESULT_ID = "0_userdata.0.KlimaPilot.roomTemp.probeResult"
         const val INPUT_ID = "0_userdata.0.KlimaPilot.roomTemp.input"
         const val SAMPLES_ID = "0_userdata.0.KlimaPilot.roomTemp.samples"
+        const val SENSOR_SAMPLES_ID = "0_userdata.0.KlimaPilot.roomTemp.sensorSamples"
         const val MODEL_ID = "0_userdata.0.KlimaPilot.roomTemp.model"
     }
 }
@@ -430,9 +449,9 @@ internal fun RoomTempDialog(
                         TextButton(onClick = { onDeleteLast(last.id) }, enabled = ioBrokerReachable) { Text("Löschen", color = DialogMuted, fontSize = 12.sp) }
                     }
                 }
-                if (onDeleteAllHand != null && model != null && model.handSamples > 0 && model.sensorSamples > 0) {
+                if (onDeleteAllHand != null && model != null && model.handSamplesTotal > 0 && model.sensorSamplesTotal > 0) {
                     TextButton(onClick = { confirmAll = true }, enabled = ioBrokerReachable) {
-                        Text("Alle ${model.handSamples} eingetragenen Werte löschen", color = DialogMuted, fontSize = 12.sp)
+                        Text("Alle ${model.handSamplesTotal} eingetragenen Werte löschen", color = DialogMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -444,7 +463,7 @@ internal fun RoomTempDialog(
         title = { Text("Eingetragene Werte löschen?", color = DialogText) },
         text = {
             Text(
-                "Alle ${model?.handSamples ?: 0} von Hand eingetragenen Messwerte dieser Klimaanlage werden gelöscht – in ioBroker und in den Sicherungen auf den Handys. " +
+                "Alle ${model?.handSamplesTotal ?: 0} von Hand eingetragenen Messwerte dieser Klimaanlage werden gelöscht – in ioBroker und in den Sicherungen auf den Handys. " +
                     "Danach lernt KlimaPilot nur noch aus dem Raumthermometer. Die Werte vom Raumthermometer bleiben erhalten.",
                 color = DialogText
             )
@@ -521,26 +540,49 @@ internal fun probeResultText(result: JSONObject): String {
  * ioBroker data goes missing (reinstall, broken state database). Refreshed at most every 6 hours;
  * if ioBroker has no readings at all for a unit while the copy has some, they are sent back
  * (the script only accepts this while its list for that unit is empty, so nothing is overwritten).
- * Readings deleted in the app are removed from the copy too.
+ * Readings deleted in the app are removed from the copy too. Since 0.5.123 the Shelly pairs
+ * (roomTemp.sensorSamples) get their own copy the same way (script input `restoreSensor`).
  */
 internal object RoomTempBackup {
     private const val FILE = "roomtemp_samples_backup.json"
+    private const val SENSOR_FILE = "roomtemp_sensor_backup.json"
     private const val PREF_LAST = "roomtemp_backup_at"
     private const val INTERVAL_MS = 6 * 3600 * 1000L
     /** Below this a missing list is more likely deliberate than lost. */
     private const val MIN_TO_RESTORE = 3
 
-    private fun file(context: Context) = java.io.File(context.applicationContext.filesDir, FILE)
+    private fun file(context: Context, name: String = FILE) = java.io.File(context.applicationContext.filesDir, name)
 
-    private fun read(context: Context): JSONObject =
-        runCatching { JSONObject(file(context).readText()) }.getOrDefault(JSONObject())
+    private fun read(context: Context, name: String = FILE): JSONObject =
+        runCatching { JSONObject(file(context, name).readText()) }.getOrDefault(JSONObject())
 
     @Synchronized
-    private fun write(context: Context, units: JSONObject) {
-        runCatching { file(context).writeText(units.toString()) }
+    private fun write(context: Context, units: JSONObject, name: String = FILE) {
+        runCatching { file(context, name).writeText(units.toString()) }
     }
 
-    fun count(context: Context): Int = read(context).let { u -> u.keys().asSequence().sumOf { u.optJSONArray(it)?.length() ?: 0 } }
+    fun count(context: Context, name: String = FILE): Int = read(context, name).let { u -> u.keys().asSequence().sumOf { u.optJSONArray(it)?.length() ?: 0 } }
+
+    /** Raumthermometer-Paare in der Kopie (für Tests). */
+    fun sensorCount(context: Context): Int = count(context, SENSOR_FILE)
+
+    /**
+     * Übernimmt jede Anlage, für die ioBroker Werte hat, in die Kopie und gibt die Anlagen zurück, für die
+     * ioBroker nichts mehr hat, die Kopie aber mindestens [MIN_TO_RESTORE] Werte (airconId → Werte).
+     */
+    internal fun merge(context: Context, remote: JSONObject, name: String): Map<String, org.json.JSONArray> {
+        val backup = read(context, name)
+        remote.keys().asSequence().toList().forEach { id ->
+            val list = remote.optJSONArray(id)
+            if (list != null && list.length() > 0) backup.put(id, list)
+        }
+        write(context, backup, name)
+        return backup.keys().asSequence().toList().mapNotNull { id ->
+            val saved = backup.optJSONArray(id) ?: return@mapNotNull null
+            val there = remote.optJSONArray(id)?.length() ?: 0
+            if (there == 0 && saved.length() >= MIN_TO_RESTORE) id to saved else null
+        }.toMap()
+    }
 
     fun maybeRun(context: Context, address: String, io: RoomTempIoBroker = RoomTempIoBroker()) {
         val prefs = context.getSharedPreferences("klimapilot_settings", Context.MODE_PRIVATE)
@@ -549,21 +591,20 @@ internal object RoomTempBackup {
         io.loadSamples(address) { remote, _ ->
             if (remote == null) return@loadSamples
             prefs.edit().putLong(PREF_LAST, now).apply()
-            val backup = read(context)
-            // Take over every unit ioBroker has readings for.
-            remote.keys().asSequence().toList().forEach { id ->
-                val list = remote.optJSONArray(id)
-                if (list != null && list.length() > 0) backup.put(id, list)
-            }
-            write(context, backup)
             // Send back what ioBroker lost entirely.
-            backup.keys().asSequence().toList().forEach { id ->
-                val saved = backup.optJSONArray(id) ?: return@forEach
-                val there = remote.optJSONArray(id)?.length() ?: 0
-                if (there == 0 && saved.length() >= MIN_TO_RESTORE) {
-                    val input = JSONObject().put("id", "restore-$now").put("airconId", id).put("restore", saved)
+            merge(context, remote, FILE).forEach { (id, saved) ->
+                val input = JSONObject().put("id", "restore-$now").put("airconId", id).put("restore", saved)
+                io.send(address, input) { ok, _ ->
+                    EventJournal.log("Sicherung", "", if (ok == true) "${saved.length()} Messwerte an ioBroker zurückgeschickt ($id)" else "Zurückschicken der Messwerte fehlgeschlagen ($id)")
+                }
+            }
+            // Raumthermometer-Paare ebenso (seit 0.5.123).
+            io.loadSensorSamples(address) { sensors, _ ->
+                if (sensors == null) return@loadSensorSamples
+                merge(context, sensors, SENSOR_FILE).forEach { (id, saved) ->
+                    val input = JSONObject().put("id", "restore-sensor-$now").put("airconId", id).put("restoreSensor", saved)
                     io.send(address, input) { ok, _ ->
-                        EventJournal.log("Sicherung", "", if (ok == true) "${saved.length()} Messwerte an ioBroker zurückgeschickt ($id)" else "Zurückschicken der Messwerte fehlgeschlagen ($id)")
+                        EventJournal.log("Sicherung", "", if (ok == true) "${saved.length()} Raumthermometer-Werte an ioBroker zurückgeschickt ($id)" else "Zurückschicken der Raumthermometer-Werte fehlgeschlagen ($id)")
                     }
                 }
             }
