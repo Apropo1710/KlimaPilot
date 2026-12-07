@@ -285,6 +285,7 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 - Löschen eines gespeicherten Messwerts: `{ "id": "…", "airconId": "…", "delete": "<id des Messwerts>" }`.
 - Löschen aller eingetragenen Messwerte einer Anlage (seit 0.5.111, App: nur Admin, nur wenn ein Raumthermometer mitlernt): `{ "id": "…", "airconId": "…", "deleteAllHand": true }`. Das Skript merkt sich den Zeitpunkt in `roomTemp.samples` unter `cleared`; ältere Werte aus Handy-Sicherungen werden danach nicht mehr wiederhergestellt. Die Shelly-Paare in `roomTemp.sensorSamples` bleiben.
 - Wiederherstellen (seit 0.5.77, von der App aus ihrer Sicherung): `{ "id": "…", "airconId": "…", "restore": [ <Messwerte wie in roomTemp.samples> ] }` – wird nur übernommen, wenn für die Anlage keine Messwerte mehr vorhanden sind.
+- Raumthermometer-Werte wiederherstellen (seit 0.5.123): `{ "id": "…", "airconId": "…", "restoreSensor": [ <Paare wie in roomTemp.sensorSamples> ] }` – nur, wenn `roomTemp.sensorSamples` für die Anlage leer ist; Ergebnis im Ereignisprotokoll, nicht in `input`.
 - Das Skript übernimmt den Wert nur, wenn es Daten der Anlage aus den letzten 10 min hat und die Abweichung zwischen −5 und +12 °C liegt; das Ergebnis steht danach in `roomTemp.model` → `units.<airconId>.input`.
 
 ### `roomTemp.samples` – gespeicherte Messwerte (nur lesen)
@@ -298,14 +299,14 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 ] } }
 ```
 
-Lagen „aktiv seit kurzem/länger“ heißen bis 0.5.73 „Verdichter startet/läuft“; das Skript benennt gespeicherte Werte beim Lesen um („aktiv“ = dieser Raum fordert an, Statusbit je Innengerät). Werte verfallen nicht mit der Zeit; je Anlage und Lage (`scenario`) höchstens 100 – darüber ersetzt ein neuer Wert den ältesten derselben Lage, Werte anderer Lagen (z. B. Heizen im Winter, Kühlen im Sommer) bleiben unberührt. Merkmale `f`: eingeschaltet, Modus Heizen, aktiv länger, `runFresh`/`restFresh` = e^(−Minuten seit Verdichter-Start bzw. -Stopp / 15), `offFresh` = e^(−Minuten seit Ausschalten / 30), `trend` = Fühleränderung der letzten ~10 min, Außentemperatur, Lüfterstufe (Auto = 2), Soll minus Fühler, seit 0.5.77 `other` = eine andere Anlage am gemeinsamen Außengerät fordert an, `otherOff` = dasselbe, während diese Anlage aus ist (ältere Werte ohne diese Merkmale zählen als 0). `ctx` (seit 0.5.77) ist der Rohzustand zum Messwert, damit spätere Merkmale auch für ältere Werte berechnet werden können. Jedes Handy mit KlimaPilot hält eine Kopie der Messwerte (höchstens alle 6 h aktualisiert) und schickt sie zurück, falls ioBroker für eine Anlage keine Werte mehr hat.
+Lagen „aktiv seit kurzem/länger“ heißen bis 0.5.73 „Verdichter startet/läuft“; das Skript benennt gespeicherte Werte beim Lesen um („aktiv“ = dieser Raum fordert an, Statusbit je Innengerät). Werte verfallen nicht mit der Zeit; je Anlage und Lage (`scenario`) höchstens 100 – darüber ersetzt ein neuer Wert den ältesten derselben Lage, Werte anderer Lagen (z. B. Heizen im Winter, Kühlen im Sommer) bleiben unberührt. Merkmale `f`: eingeschaltet, Modus Heizen, aktiv länger, `runFresh`/`restFresh` = e^(−Minuten seit Verdichter-Start bzw. -Stopp / 15), `offFresh` = e^(−Minuten seit Ausschalten / 30), `trend` = Fühleränderung der letzten ~10 min, Außentemperatur, Lüfterstufe (Auto = 2), Soll minus Fühler, seit 0.5.77 `other` = eine andere Anlage am gemeinsamen Außengerät fordert an, `otherOff` = dasselbe, während diese Anlage aus ist (ältere Werte ohne diese Merkmale zählen als 0). `ctx` (seit 0.5.77) ist der Rohzustand zum Messwert, damit spätere Merkmale auch für ältere Werte berechnet werden können. Seit 0.5.123 tragen auch die Aus-Lagen den zuletzt eingestellten Modus („Aus (nach Heizen)“, „Aus, kürzlich abgeschaltet (nach Kühlen)“); ältere Werte benennt das Skript beim Lesen um (Modus aus `ctx.mode`, ohne `ctx` aus `f.heat` bzw. der Außentemperatur). Jedes Handy mit KlimaPilot hält eine Kopie der Messwerte (höchstens alle 6 h aktualisiert) und schickt sie zurück, falls ioBroker für eine Anlage keine Werte mehr hat; seit 0.5.123 ebenso eine Kopie von `roomTemp.sensorSamples`.
 
 ### `roomTemp.model` – gelernte Abweichung (nur lesen)
 
 ```json
 { "updatedAt": "2026-11-24T06:45:00.000Z", "units": { "1cd1d717d1e2": {
-  "using": "model", "samples": 14, "offset": 3.4, "scenario": "Heizen, aktiv länger",
-  "scenarios": ["Aus", "Aus, kürzlich abgeschaltet", "Heizen, aktiv seit kurzem", "Heizen, aktiv länger", "Heizen, Pause kurz", "Heizen, Pause lang"],
+  "season": "heat", "using": "model", "samples": 14, "offset": 3.4, "scenario": "Heizen, aktiv länger",
+  "scenarios": ["Aus (nach Heizen)", "Aus, kürzlich abgeschaltet (nach Heizen)", "Heizen, aktiv seit kurzem", "Heizen, aktiv länger", "Heizen, Pause kurz", "Heizen, Pause lang"],
   "coverage": { "Heizen, aktiv länger": 5, "Heizen, Pause lang": 4 },
   "errorModel": 0.31, "errorMean": 0.62, "minForModel": 8, "weights": { "comp": -1.2 },
   "last": { "id": "…", "at": "…", "thermo": 18.2, "raw": 21.5 },
@@ -313,6 +314,7 @@ Lagen „aktiv seit kurzem/länger“ heißen bis 0.5.73 „Verdichter startet/l
 } } }
 ```
 
+- `season` (seit 0.5.123): Lernmodell, in dem die Anlage gerade ist – `heat` oder `cool`. Das Skript lernt je Anlage getrennt fürs Heizen und fürs Kühlen, weil sich der Fühler beim Kühlen anders verhält; ein gemeinsames Modell würde beide verschlechtern. Zuordnung über den eingestellten Modus (auch bei ausgeschalteter Anlage): Kühlen/Trocknen → `cool`, Heizen → `heat`, Auto/Lüfter nach Außentemperatur (ab 18 °C `cool`). `using`, `samples`, `offset`, `scenarios`, `coverage`, `errorModel`/`errorMean`, `weights`, `extras`, `handSamples` und `sensorSamples` gelten nur für dieses Modell; `handSamplesTotal`/`sensorSamplesTotal` zählen alle Werte der Anlage.
 - `offset`: aktuelle Abweichung (Raum = Fühler − offset), `null` ohne aktuelle Daten. Wird alle 5 min neu geschrieben; beim Eintragen eines Thermometerwerts fragt das Skript die Anlage einmal frisch ab.
 - `using`: `none` (unter 3 Werten), `mean` (Mittelwert), `model` (Ridge-Regression über die Merkmale; nur wenn sie in der Kreuzprüfung um mehr als 0,05 °C besser trifft als der Mittelwert, ab 8 Werten). Vorhersagen bleiben höchstens 1 °C außerhalb der gemessenen Abweichungen.
 - `errorModel`/`errorMean`: mittlerer Fehler in der Kreuzprüfung (°C). `weights`: Einfluss je Merkmalseinheit (nur zur Ansicht).

@@ -28,6 +28,20 @@ class RoomTempBackupTest {
     }
 
     @Test
+    fun sensorPairsAreCopiedAndOfferedBackWhenIoBrokerLostThem() {
+        val pairs = JSONArray().apply { repeat(4) { put(JSONObject().put("id", "s$it")) } }
+        // ioBroker hat Werte: in die Kopie, nichts zurückzuschicken.
+        assertEquals(emptyMap<String, JSONArray>(), RoomTempBackup.merge(context, JSONObject().put("a", pairs), "roomtemp_sensor_backup.json"))
+        assertEquals(4, RoomTempBackup.sensorCount(context))
+        // Die Kopie der Handwerte bleibt davon unberührt.
+        assertEquals(0, RoomTempBackup.count(context))
+        // ioBroker hat für "a" nichts mehr: die Kopie wird angeboten.
+        val back = RoomTempBackup.merge(context, JSONObject(), "roomtemp_sensor_backup.json")
+        assertEquals(setOf("a"), back.keys)
+        assertEquals(4, back.getValue("a").length())
+    }
+
+    @Test
     fun shortMessagesForTheCards() {
         EventJournal.init(context)
         assertNull(IoBrokerMessages.authError(arrayOf(true)))
