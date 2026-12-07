@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.124 – 07.12.2026
+- Raumtemperatur-Dialog: Lange Lage-Namen wie „Aus, kürzlich abgeschaltet (nach Heizen)“ brechen jetzt bündig um, statt mit der zweiten Zeile nach links zu rutschen.
+
 ## 0.5.123 – 07.12.2026
 - Raumtemperatur-Lernen: Heizen und Kühlen lernen jetzt getrennt. Bisher rechnete das Skript ein einziges Modell aus allen Werten – kämen im Sommer Kühlwerte dazu, würde der gelernte Wert fürs Heizen wieder ungenauer. Jetzt gibt es je Klimaanlage ein Modell fürs Heizen und eins fürs Kühlen; die Winterwerte bleiben unverändert und gelten nächsten Winter wieder. Alle bisherigen Werte werden automatisch richtig zugeordnet, nichts geht verloren.
 - Raumtemperatur-Dialog: zeigt, welches Modell gerade gilt („Heizen: …“ bzw. „Kühlen: …“), und die Lagen „Aus“ tragen jetzt den Modus („Aus (nach Heizen)“), damit Sommer- und Winterwerte sich nicht gegenseitig verdrängen.

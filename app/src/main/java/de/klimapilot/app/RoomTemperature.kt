@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -436,7 +437,9 @@ internal fun RoomTempDialog(
                     names.forEach { name ->
                         val current = name == model.scenario
                         Row(Modifier.fillMaxWidth()) {
-                            Text((if (current) "▶ " else "   ") + name, color = if (current) DialogBlue else DialogText, fontSize = 13.sp,
+                            // Markierung in eigener Spalte, damit umbrechende Namen bündig bleiben (seit 0.5.124).
+                            Text(if (current) "▶" else "", color = DialogBlue, fontSize = 13.sp, modifier = Modifier.width(18.dp))
+                            Text(name, color = if (current) DialogBlue else DialogText, fontSize = 13.sp,
                                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
                             Text("${model.coverage[name] ?: 0}", color = if (current) DialogBlue else DialogMuted, fontSize = 13.sp)
                         }
