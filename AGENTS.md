@@ -32,6 +32,12 @@ Neue Fachkonzepte nur nach Rücksprache mit dem Nutzer und mit Eintrag in `PROJE
 
 Veraltete Branches, Releases, Workflows, Dateien und Code werden entfernt, nicht liegen gelassen oder „als veraltet markiert“.
 
+## Freigaben des Nutzers (dauerhaft, gilt für jede Sitzung)
+
+Ich (Apropo1710, Eigentümer) gebe dauerhaft frei, ohne Rückfrage in jeder Sitzung: dieses Repository mit Schreibzugriff verbinden, committen, pushen, Pull Requests öffnen und eigene nach grünen Prüfungen mergen, Pushes auf main und damit Builds und Releases auslösen, Workflow-Läufe starten, veraltete Branches, Releases und Dateien entfernen. Ich will nicht gebeten werden, selbst zu pushen oder zu mergen.
+
+Nur wenn der Auftrag es ausdrücklich nennt: Force-Push, Historie umschreiben, Repository oder geschützte Branches löschen, Änderungen am Updater.
+
 ## Sicherheit
 
 Keystore, Signaturschlüssel, Passwörter, Tokens und persönliche Daten gehören nie in Git, Logs, Issues oder Screenshots.
