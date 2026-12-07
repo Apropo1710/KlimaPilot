@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.125 – 07.12.2026
+- Einstellungen → App-Version: neuer Schalter „Beim App-Start nach Updates suchen“. Ist er aus, erscheint beim Start kein Update-Hinweis mehr. Die Kachel selbst zeigt ein neues Update trotzdem sofort an, sobald man sie öffnet. Der Schalter gilt nur für dieses Handy.
+
 ## 0.5.124 – 07.12.2026
 - Raumtemperatur-Dialog: Lange Lage-Namen wie „Aus, kürzlich abgeschaltet (nach Heizen)“ brechen jetzt bündig um, statt mit der zweiten Zeile nach links zu rutschen.
 

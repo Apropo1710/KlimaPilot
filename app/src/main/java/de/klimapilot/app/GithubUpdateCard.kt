@@ -1,9 +1,11 @@
 package de.klimapilot.app
 
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +17,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +45,7 @@ internal fun GithubUpdateCard(appVersion: String) {
     var newerVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var latestVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var assetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var checkOnStart by remember { mutableStateOf(StartupUpdateSetting.enabled(context)) }
 
     suspend fun checkForUpdates() {
         busy = true
@@ -127,10 +132,31 @@ internal fun GithubUpdateCard(appVersion: String) {
                     ) { Text("Update laden", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp) }
                 }
             }
+            // Seit 0.5.125 (Nutzerwunsch 07.12.2026): Hinweis beim App-Start abschaltbar. Die Prüfung oben
+            // beim Anzeigen dieser Kachel bleibt immer aktiv.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Beim App-Start nach Updates suchen", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Switch(checkOnStart, { value -> StartupUpdateSetting.set(context, value); checkOnStart = value }, colors = blueSwitchColors())
+            }
             if (busy) {
                 Spacer(Modifier.height(2.dp))
                 Text("Bitte einen Moment warten …", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+}
+
+/**
+ * Updateprüfung und Hinweis beim App-Start ein/aus – je Handy, Standard an, wird nicht synchronisiert
+ * (seit 0.5.125, Nutzerwunsch 07.12.2026). Betrifft nur [StartupUpdateCheck]; die Update-Kachel prüft
+ * beim Anzeigen immer.
+ */
+internal object StartupUpdateSetting {
+    private const val PREFS = "klimapilot_update_settings"
+    private const val KEY = "check_on_start"
+    fun enabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
+    fun set(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, value).apply()
     }
 }
