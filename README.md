@@ -102,9 +102,6 @@ Alle Datenpunkte unter `0_userdata.0.KlimaPilot`, die andere Programme (z. B. ei
 | `roomTemp.probeResult` | Skript | nur lesen |
 | `profileSync.*`, `accounts` | App (intern) | nicht verwenden |
 | `script.owner` | Skript (intern) | nicht verwenden |
-| `alexa.config` | App | nur lesen |
-| `alexa.<airconId>.power` / `.setpoint` / `.mode` | App legt an, Skript meldet Zustand | schreiben (wie Alexa) |
-| `alexa.scenes.*` | App legt an | schreiben (`true` löst aus) |
 
 ### `energy.config` – Anlagen und Strompreis
 
@@ -323,20 +320,6 @@ Lagen „aktiv seit kurzem/länger“ heißen bis 0.5.73 „Verdichter startet/l
 ### `roomTemp.probe` / `roomTemp.probeResult` – Betriebsdaten einmal prüfen
 
 Gestartet in der App (Systemeinstellungen → Diagnose → „Betriebsdaten der Anlagen prüfen“, zeigt das Ergebnis an) oder indem man `roomTemp.probe` in ioBroker auf einen beliebigen Wert setzt. Das Skript fragt jede Anlage einmal nach Verdichterfrequenz (`0x11`), Betriebsstrom (`0x90`), Wärmetauscher-Temperatur innen (`0x81`, `0x87`) und intern verwendetem Sollwert (`0x05`) – per `setAirconStat` mit leerem Befehlsblock, der nichts verändert. Ergebnis in `roomTemp.probeResult` (Rohbytes und umgerechnete Werte, Ein/Aus vorher und nachher). Schaltet sich eine Anlage dabei aus, schaltet das Skript sie sofort wieder ein und vermerkt das im Diagnoseprotokoll. Jede solche Anfrage gibt dem Skript 60 s lang das alleinige Schreibrecht am Modul; Handys können in dieser Zeit nicht steuern. Protokoll nach der WF-RAC-Referenz der Home-Assistant-Integration [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) (`docs/wf-rac-module-reference.md`).
-
-### `alexa.*` – Steuerung mit Alexa über den iot-Adapter (seit 0.5.98)
-
-Die App legt die Objekte an (bei jedem 5-min-Abgleich der Hauptseite, nur wenn sich etwas ändert) und führt ihre Liste in `alexa.config`. Das Skript löscht alles unter `alexa`, was nicht in der Liste steht. Diese Datenpunkte sind – anders als die übrigen – keine JSON-Texte, sondern einfache Werte, weil der iot-Adapter sie so erwartet.
-
-- `alexa.<airconId>` – Kanal „Klima <Raum>“ mit `smartName` (smartType `airCondition`); erscheint im iot-Adapter als Klimagerät.
-  - `power` (boolean, `switch.power`): Ein/Aus.
-  - `setpoint` (number, `level.temperature`, 16–30 °C, auf 0,5 gerundet): Solltemperatur.
-  - `mode` (number, `level.mode.airconditioner`): 0 AUTO, 3 COOL, 4 DRY, 6 FAN_ONLY, 7 HEAT.
-- `alexa.scenes.<airconId>_fan<0–4>` – Szene „<Raum> Lüfter Auto/Leise/Niedrig/Mittel/Hoch“ (boolean, Rolle `button`).
-- `alexa.scenes.<airconId>_p_<Profil-ID>` – Szene „<Raum> <Profilname>“; Sonderzeichen der Profil-ID werden zu `_`.
-- `alexa.config` (JSON): `{ "items": [ { "id", "kind", "name", "profile"? } ] }`; bei Profilszenen stehen unter `profile` die Werte wie im Profil (`power`, `mode`, `targetTemp`, `fanSpeed`, `verticalSwing`, `horizontalSwing`, `threeDAuto`; `null` = unverändert).
-
-Ablauf: Schreiben mit `ack: false` (so schreibt der iot-Adapter). Das Skript sammelt alles, was innerhalb von 2 s zur selben Anlage kommt, und schickt genau einen Befehl: erst das Profil, dann die einzeln gesetzten Werte. Nur Gesagtes ändert sich; die Lüfterstufe geht nur mit, wenn sie sich dadurch ändert (sonst endet Eco). Ein/Aus ändert sich nur über `power` oder ein Profil mit eigenem Ein/Aus. Den Zustand schreibt das Skript mit `ack: true` aus der 5-min-Abfrage und nach jedem eigenen Befehl.
 
 ### Interne Datenpunkte (nicht verwenden)
 

@@ -278,11 +278,10 @@ internal data class EnergyFetch(val priceEurPerKwh: Double, val units: List<Ener
 internal class EnergyIoBroker {
     private val main = Handler(Looper.getMainLooper())
 
-    /** [alexa]: Alexa-Objekte zum Abgleich (siehe [AlexaObjects]); null = nicht abgleichen. */
-    fun exchange(address: String, devices: List<UserDevice>, newPrice: Double?, alexa: List<AlexaObjects.Item>? = null, callback: (EnergyFetch?, String?) -> Unit) =
-        IoBrokerRetry.wrap(callback) { cb -> exchangeOnce(address, devices, newPrice, alexa, cb) }
+    fun exchange(address: String, devices: List<UserDevice>, newPrice: Double?, callback: (EnergyFetch?, String?) -> Unit) =
+        IoBrokerRetry.wrap(callback) { cb -> exchangeOnce(address, devices, newPrice, cb) }
 
-    private fun exchangeOnce(address: String, devices: List<UserDevice>, newPrice: Double?, alexa: List<AlexaObjects.Item>?, callback: (EnergyFetch?, String?) -> Unit) {
+    private fun exchangeOnce(address: String, devices: List<UserDevice>, newPrice: Double?, callback: (EnergyFetch?, String?) -> Unit) {
         val url = address.trim().trimEnd('/')
         if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
             callback(null, "Keine ioBroker-Adresse hinterlegt.")
@@ -315,7 +314,7 @@ internal class EnergyIoBroker {
                             if (unit.optString("airconId") !in ids) config.getJSONArray("units").put(unit)
                         }
                     }
-                    fun readUnitsNow() {
+                    fun readUnits() {
                         socket.emit("getStates", "$ROOT.units.*", IoBrokerAck statesCallback@{ args ->
                             if (err(args) != null) { finish(null, "Energiedaten konnten nicht gelesen werden: ${err(args)}"); return@statesCallback }
                             val states = when (val raw = args.getOrNull(1)) {
@@ -329,13 +328,6 @@ internal class EnergyIoBroker {
                             }.toList()
                             finish(EnergyFetch(price, units), null)
                         })
-                    }
-                    fun readUnits() {
-                        if (alexa == null) { readUnitsNow(); return }
-                        AlexaObjects.sync(socket, alexa) { error ->
-                            error?.let { EventJournal.log("ioBroker", "Alexa", it) }
-                            readUnitsNow()
-                        }
                     }
                     val unchanged = remote != null && remotePrice == price &&
                         remote.optJSONArray("units")?.toString() == config.getJSONArray("units").toString()

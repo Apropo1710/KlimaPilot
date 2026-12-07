@@ -935,9 +935,7 @@ private fun KlimaPilotApp(appVersion: String) {
         var first = true
         var scriptChecked = false
         while (true) {
-            // Alexa-Objekte nur mit sicher geladenen Profilen abgleichen, sonst würden Profilszenen gelöscht.
-            val alexaItems = runCatching { AlexaObjects.desired(devices.toList(), ClimateProfileRepository(context).load()) }.getOrNull()
-            EnergyIoBroker().exchange(address, devices.toList(), null, alexaItems) { result, _ ->
+            EnergyIoBroker().exchange(address, devices.toList(), null) { result, _ ->
                 result?.let {
                     EnergyIoBroker.cachePrice(context, it.priceEurPerKwh)
                     energyPrice = it.priceEurPerKwh

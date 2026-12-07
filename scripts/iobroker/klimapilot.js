@@ -29,11 +29,6 @@
  *    was passiert, während keine App offen ist. KlimaPilot zeigt es in der Diagnose zusammen mit dem
  *    Protokoll des Handys.
  *
- * 6. Alexa (über den iot-Adapter): KlimaPilot legt unter 0_userdata.0.KlimaPilot.alexa je Anlage Ein/Aus,
- *    Solltemperatur und Modus sowie Szenen für Lüfterstufen und Profile an. Das Skript führt Sprachbefehle
- *    als genau einen Befehl aus (nur das Gesagte, Lüfter nur wenn genannt) und meldet den Zustand aus der
- *    5-min-Abfrage zurück – ohne zusätzliche Abfragen für Alexa.
- *
  * Anlagen (IP, Geräte-ID), Strompreis und Zeitpläne schreibt KlimaPilot selbst.
  * Anfragen an dieselbe Anlage laufen nacheinander, weil das WLAN-Modul nur eine Verbindung
  * gleichzeitig verträgt.
@@ -457,7 +452,6 @@ async function pollEnergy(unit) {
         const stat = decodeStat(contents.airconStat);
         roomObserve(unit, stat, now);
         eventObserve(unit, stat, now);
-        alexaPublish(unit.airconId, stat);
         try { await roomSensorObserve(unit, stat, now); } catch (e) { log(`KlimaPilot Raumthermometer: ${e.message}`, 'warn'); }
         const value = stat.runEnergyKwh;
         if (value === null) throw new Error('Anlage meldet keinen Energiezähler');
@@ -1548,25 +1542,15 @@ function applyAction(current, item) {
 }
 
 async function execute(unit, item) {
-    return sendCommand(unit, current => applyAction(current, item), 'Zeitplan');
-}
-
-/**
- * Liest die Anlage frisch, wendet [transform] an und schickt das Ergebnis als einen Befehl.
- * Lüfterbits nur, wenn sich die Lüfterstufe ändert (sonst endet Eco). Liefert { before, after }.
- * Ändert der Befehl nichts, wird nichts geschickt.
- */
-async function sendCommand(unit, transform, who) {
     return serial(unit, async () => {
         for (let attempt = 0; attempt < 3; attempt++) {
             const contents = await readStat(unit);
             const current = decodeStat(contents.airconStat);
-            const next = transform(current);
-            if (!statDiff(current, next)) return { before: current, after: current };
+            const next = applyAction(current, item);
             try {
                 await request(unit, 'setAirconStat', { airconId: unit.airconId, airconStat: encodeStat(next, next.airFlow === current.airFlow) });
                 ownWrite[unit.airconId] = Date.now();
-                return { before: current, after: next };
+                return;
             } catch (e) {
                 // 033/222 (Schlafzimmer, 02.12.2026) führt den Befehl teils aus, bricht aber die Antwort ab
                 // („socket hang up“, unlesbarer Body) oder meldet trotzdem result 12. Zurücklesen: Steht die
@@ -1579,7 +1563,7 @@ async function sendCommand(unit, transform, who) {
                 if (same) {
                     ownWrite[unit.airconId] = Date.now();
                     eventLog(unit.name || unit.airconId, `Antwort auf den Befehl war fehlerhaft (${e.message}), die Anlage steht aber wie gewünscht – gilt als ausgeführt`);
-                    return { before: current, after: back };
+                    return;
                 }
                 if (!e.refused) throw e;
                 if (attempt === 2) throw e;
@@ -1588,7 +1572,7 @@ async function sendCommand(unit, transform, who) {
                 const after = await readStat(unit);
                 const lockedFor = (after.expires || 0) - Math.floor(Date.now() / 1000);
                 if (lockedFor > 0 && lockedFor <= 70) {
-                    eventLog(unit.name || unit.airconId, `${who} wartet: Modul von einem anderen Gerät gesperrt (noch ${lockedFor} s)`);
+                    eventLog(unit.name || unit.airconId, `Zeitplan wartet: Modul von einem anderen Gerät gesperrt (noch ${lockedFor} s)`);
                     await sleep((lockedFor + 1) * 1000);
                 } else {
                     await registerAccount(unit);
@@ -1713,157 +1697,6 @@ async function runSchedules() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 6. Alexa (über den iot-Adapter)
-// ---------------------------------------------------------------------------------------------
-// Die Datenpunkte unter 0_userdata.0.KlimaPilot.alexa legt KlimaPilot an (Anlagen, Lüfterstufen, Profile) und
-// führt ihre Liste in alexa.config. Löschen darf KlimaPilot über die Websocket-Schnittstelle nicht – das
-// übernimmt das Skript: alles unter alexa, was nicht in der Liste steht, wird entfernt. Sonst bedient es sie nur:
-// - Alexa schreibt (ack: false) → das Skript sammelt alles, was innerhalb von 2 s zur selben Anlage kommt,
-//   und schickt daraus genau einen Befehl. Es ändert nur, was gesagt wurde; die Lüfterbits gehen nur mit,
-//   wenn eine Lüfterstufe (oder ein Profil mit Lüfter) gewählt wurde – sonst bleibt Eco erhalten.
-//   Ein/Aus ändert sich nur über den Ein/Aus-Datenpunkt oder ein Profil, das Ein/Aus selbst setzt.
-// - Den Zustand für Alexa schreibt das Skript (ack: true) aus der ohnehin laufenden 5-min-Abfrage und nach
-//   jedem eigenen Befehl. Für Alexa wird die Anlage nie zusätzlich abgefragt.
-
-const ALEXA_ROOT = '0_userdata.0.KlimaPilot.alexa';
-const ALEXA_CONFIG_ID = `${ALEXA_ROOT}.config`;
-const ALEXA_MODE_NUM = { AUTO: 0, COOL: 3, DRY: 4, FAN: 6, HEAT: 7 };
-const ALEXA_BUNDLE_MS = 2000;
-const alexaPending = {}; // airconId → { patch, timer }
-
-/** Schlüssel eines Profils im Datenpunktnamen – dieselbe Regel wie in der App (AlexaObjects.key). */
-const alexaKey = id => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
-
-function alexaParse(id) {
-    const rest = id.slice(ALEXA_ROOT.length + 1);
-    let m = /^([^.]+)\.(power|setpoint|mode)$/.exec(rest);
-    if (m && m[1] !== 'scenes') return { airconId: m[1], kind: m[2] };
-    m = /^scenes\.([^._]+)_fan([0-4])$/.exec(rest);
-    if (m) return { airconId: m[1], kind: 'fan', fan: Number(m[2]) };
-    m = /^scenes\.([^._]+)_p_(.+)$/.exec(rest);
-    if (m) return { airconId: m[1], kind: 'profile', key: m[2] };
-    return null;
-}
-
-/** Wendet den gesammelten Sprachbefehl an: erst ein Profil, dann die einzeln gesagten Werte. */
-function alexaApply(current, patch) {
-    const next = Object.assign({}, current);
-    const vaneLR = modelHasVaneLR(current.modelNrRaw);
-    const p = patch.profile;
-    if (p) {
-        if (typeof p.power === 'boolean') next.power = p.power;
-        if (p.mode && MODES[p.mode]) next.mode = p.mode;
-        if (typeof p.targetTemp === 'number') next.presetTemp = clamp(p.targetTemp, 16, 30);
-        if (Number.isInteger(p.fanSpeed) && p.fanSpeed >= 0 && p.fanSpeed < CMD_AIRFLOW.length) next.airFlow = p.fanSpeed;
-        if (Number.isInteger(p.verticalSwing) && p.verticalSwing >= 0 && p.verticalSwing < CMD_WIND_UD.length) next.windUD = p.verticalSwing;
-        if (vaneLR && Number.isInteger(p.horizontalSwing) && p.horizontalSwing >= 0 && p.horizontalSwing < CMD_WIND_LR.length) next.windLR = p.horizontalSwing;
-        if (vaneLR && typeof p.threeDAuto === 'boolean') next.entrust = p.threeDAuto;
-    }
-    if (typeof patch.power === 'boolean') next.power = patch.power;
-    if (patch.mode && MODES[patch.mode]) next.mode = patch.mode;
-    if (typeof patch.temp === 'number') next.presetTemp = patch.temp;
-    if (Number.isInteger(patch.fan)) next.airFlow = patch.fan;
-    return next;
-}
-
-/** Zustand für Alexa (ack: true); nur Datenpunkte, die KlimaPilot angelegt hat. */
-function alexaPublish(airconId, stat) {
-    const base = `${ALEXA_ROOT}.${airconId}`;
-    const put = (name, val) => {
-        const id = `${base}.${name}`;
-        if (val !== null && val !== undefined && existsObject(id)) setStateChanged(id, val, true);
-    };
-    put('power', stat.power);
-    put('setpoint', stat.presetTemp);
-    put('mode', ALEXA_MODE_NUM[stat.mode]);
-}
-
-async function alexaRun(airconId, patch) {
-    const config = await readJson(ENERGY_CONFIG_ID) || {};
-    const unit = (config.units || []).find(u => u.airconId === airconId && u.host);
-    if (!unit) { log(`KlimaPilot Alexa: Anlage ${airconId} ist ioBroker nicht bekannt`, 'warn'); return; }
-    const said = [];
-    if (patch.profile) said.push(`Profil „${patch.profile.name}“`);
-    if (typeof patch.power === 'boolean') said.push(patch.power ? 'ein' : 'aus');
-    if (patch.mode) said.push(`Modus ${MODE_LABEL[patch.mode] || patch.mode}`);
-    if (typeof patch.temp === 'number') said.push(`${fmtTemp(patch.temp)} °C`);
-    if (Number.isInteger(patch.fan)) said.push(`Lüfter ${FAN_LABEL[patch.fan]}`);
-    try {
-        const { before, after } = await sendCommand(unit, current => alexaApply(current, patch), 'Alexa');
-        const diff = statDiff(before, after);
-        eventLog(unit.name || airconId, `Alexa (${said.join(', ')}): ${diff ? `ausgeführt – ${diff}` : 'nichts zu ändern, kein Befehl gesendet'}`);
-        alexaPublish(airconId, after);
-    } catch (e) {
-        eventLog(unit.name || airconId, `Alexa (${said.join(', ')}): fehlgeschlagen – ${e.message}`);
-        log(`KlimaPilot Alexa ${airconId}: ${e.message}`, 'warn');
-        // Alexa wieder den zuletzt bekannten Zustand zeigen.
-        if (lastSeen[airconId]) alexaPublish(airconId, lastSeen[airconId].stat);
-    }
-}
-
-async function alexaInput(obj) {
-    if (!(await isOwner())) return;
-    const parsed = alexaParse(obj.id);
-    if (!parsed) return;
-    const val = obj.state.val;
-    const entry = alexaPending[parsed.airconId] || (alexaPending[parsed.airconId] = { patch: {}, timer: null });
-    const patch = entry.patch;
-    if (parsed.kind === 'power') patch.power = val === true || val === 'true' || val === 1;
-    else if (parsed.kind === 'setpoint') {
-        const t = Number(val);
-        if (!Number.isFinite(t)) return;
-        patch.temp = clamp(Math.round(t * 2) / 2, 16, 30);
-    } else if (parsed.kind === 'mode') {
-        const mode = Object.keys(ALEXA_MODE_NUM).find(k => ALEXA_MODE_NUM[k] === Number(val))
-            || (MODES[String(val).toUpperCase()] ? String(val).toUpperCase() : null);
-        if (!mode) return;
-        patch.mode = mode;
-    } else if (parsed.kind === 'fan') {
-        if (val === false || val === 'false' || val === 0) return;
-        patch.fan = parsed.fan;
-    } else if (parsed.kind === 'profile') {
-        if (val === false || val === 'false' || val === 0) return;
-        const list = await readJson(ALEXA_CONFIG_ID) || {};
-        const item = (list.items || []).find(i => i.id === obj.id);
-        const profile = item && item.profile;
-        if (!profile) { log(`KlimaPilot Alexa: Profil ${parsed.key} nicht gefunden`, 'warn'); return; }
-        patch.profile = profile;
-    }
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => {
-        delete alexaPending[parsed.airconId];
-        alexaRun(parsed.airconId, patch).catch(e => log(`KlimaPilot Alexa: ${e.message}`, 'warn'));
-    }, ALEXA_BUNDLE_MS);
-}
-
-/** Entfernt Objekte unter alexa, die nicht (mehr) in alexa.config stehen – z. B. gelöschte Profile. */
-async function alexaCleanup() {
-    if (!existsObject(ALEXA_CONFIG_ID)) return;
-    const list = await readJson(ALEXA_CONFIG_ID);
-    if (!list || !Array.isArray(list.items)) return;
-    const keep = new Set(list.items.map(i => i.id).concat([ALEXA_ROOT, ALEXA_CONFIG_ID]));
-    const found = new Set();
-    for (const type of ['state', 'channel']) {
-        $(`${type}[id=${ALEXA_ROOT}.*]`).each(id => found.add(id));
-    }
-    // Tiefste zuerst, damit Kanäle und Ordner nach ihren Datenpunkten gehen.
-    const remove = [...found].filter(id => id.startsWith(`${ALEXA_ROOT}.`) && !keep.has(id))
-        .sort((a, b) => b.split('.').length - a.split('.').length);
-    for (const id of remove) {
-        await new Promise(resolve => deleteState(id, () => resolve()));
-    }
-    if (remove.length) eventLog('Alexa', `${remove.length} nicht mehr benötigte Alexa-Objekte entfernt`);
-}
-
-on({ id: new RegExp(`^${ALEXA_ROOT.replace(/\./g, '\\.')}\\.`), change: 'any', ack: false }, obj => {
-    if (obj.id === ALEXA_CONFIG_ID) {
-        isOwner().then(own => own && alexaCleanup()).catch(e => log(`KlimaPilot Alexa: ${e.message}`, 'warn'));
-        return;
-    }
-    alexaInput(obj).catch(e => log(`KlimaPilot Alexa: ${e.message}`, 'warn'));
-});
-
-// ---------------------------------------------------------------------------------------------
 // Nur eine laufende Kopie: Jede Kopie trägt sich beim Start ein; nur die zuletzt gestartete arbeitet.
 // Eine zweite Kopie (z. B. versehentlich doppelt angelegt) meldet sich einmal und pausiert.
 // ---------------------------------------------------------------------------------------------
@@ -1912,6 +1745,5 @@ claimOwnership().then(async () => {
     watchDiagnostics();
     pollAllEnergy();
     roomStart().catch(e => log(`KlimaPilot Raumtemperatur: ${e.message}`, 'warn'));
-    alexaCleanup().catch(e => log(`KlimaPilot Alexa: ${e.message}`, 'warn'));
 });
 runSchedules();
