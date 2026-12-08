@@ -279,6 +279,9 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 6. Bei Gelegenheit bestätigen: Seit 0.5.117 fällt das Skript nach einer leeren HTTPS-Antwort nicht mehr auf HTTP zurück (nur CI; Rohdaten dafür bisher nicht ausgewertet).
 7. Gerätetest: „Entfernen“ in „Geräte koppeln“ (Luftfeuchtigkeit am 06.12. bestätigt).
 
+**Sammelliste fürs nächste Update (wird gebündelt umgesetzt):**
+- Einstellungen → „Zeitpläne verwenden“ → Jahreszeit: Bei 115 % Schrift wird „Übergang“ abgeschnitten (Nutzer 08.12.2026). „Jahreszeit“ als Überschrift darüber, die drei Knöpfe darunter über die volle Breite.
+
 **Offene Ideen (gesammelt, noch nicht entschieden – nicht vergessen):**
 - Takten verringern mit den Shellys (Idee Nutzer 28.11.2026): Das ioBroker-Skript führt den Sollwert der Anlage im Hintergrund nach, damit im Raum der eigentliche Sollwert gehalten wird – mit größerer, selbst gewählter Hysterese (z. B. ±0,5 °C um den Wunschwert) für längere Läufe und weniger Starts. Zu klären vorher: echte Taktrate und Raumschwankung 1–2 Wochen mit Shelly-Werten messen; Multisplit (gemeinsamer Verdichter) begrenzt den Nutzen; Befehle nur an Umschaltpunkten (grob 2–6/h je Raum), keine Zusatzabfragen; jeder Befehl beendet Eco (Test 29.11. offen); Handbedienung (Fernbedienung, zweites Handy) muss erkannt werden und Vorrang haben; Rückfall auf den echten Sollwert, wenn Shelly-Wert veraltet oder ioBroker weg; App zeigt Wunsch- und Anlagen-Sollwert verständlich. Wenn umgesetzt: Schalter je Raum, Standard aus, nur Admin. Widerspricht der Entscheidung vom 26.11. (keine Regelung nach Raumtemperatur) – nur auf ausdrücklichen Wunsch.
 
