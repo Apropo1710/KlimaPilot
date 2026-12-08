@@ -13,7 +13,7 @@ KlimaPilot ist eine Android-App (Kotlin, Jetpack Compose) zur Steuerung von Mits
 
 ## Unverhandelbar
 
-- **Updater und Installationsablauf niemals ändern** – auch nicht nebenbei oder beim Aufräumen. Nur eine ausdrückliche, konkrete Anweisung des Nutzers hebt das auf.
+- **Updater und Installationsablauf niemals ändern** – auch nicht nebenbei oder beim Aufräumen. Nur eine ausdrückliche, konkrete Anweisung des Nutzers hebt das auf. Ausnahme: rein optische Änderungen an der Update-Oberfläche (Farben, Größen, Abstände, Texte, Anordnung, Schalter-/Knopfgröße) sind erlaubt, solange Update-Code und Update-Vorgang unverändert bleiben (Details: `PROJECT_STATUS.md`, „Verbindliche Regeln“).
 - **`PROJECT_STATUS.md` ist die einzige Statusdatei.** Keine weiteren Status-, Plan-, Übergabe-, TODO- oder Notizdateien anlegen, auch nicht „vorübergehend“. Neue Stände in die passenden Abschnitte einarbeiten und überholte Aussagen ersetzen, nicht daneben stellen. Der Workflow „Docs guard“ schlägt fehl, wenn eine weitere solche Datei auftaucht.
 - **Den automatisch gepflegten Block** am Anfang von `PROJECT_STATUS.md` (Version, Build, Release) nie von Hand ändern.
 - **Ablauf:** App-Änderungen zuerst auf `test`, erst bei grüner Validierung dieselbe Änderung nach `main`. Reine Dokumentationscommits auf `main` mit `[skip ci]` kennzeichnen.
@@ -36,7 +36,7 @@ Veraltete Branches, Releases, Workflows, Dateien und Code werden entfernt, nicht
 
 Ich (Apropo1710, Eigentümer) gebe dauerhaft frei, ohne Rückfrage in jeder Sitzung: dieses Repository mit Schreibzugriff verbinden, committen, pushen, Pull Requests öffnen und eigene nach grünen Prüfungen mergen, Pushes auf main und damit Builds und Releases auslösen, Workflow-Läufe starten, veraltete Branches, Releases und Dateien entfernen. Ich will nicht gebeten werden, selbst zu pushen oder zu mergen.
 
-Nur wenn der Auftrag es ausdrücklich nennt: Force-Push, Historie umschreiben, Repository oder geschützte Branches löschen, Änderungen am Updater.
+Nur wenn der Auftrag es ausdrücklich nennt: Force-Push, Historie umschreiben, Repository oder geschützte Branches löschen, Änderungen am Updater-Code oder Update-Vorgang (reine Designänderungen ausgenommen).
 
 ## Sicherheit
 
