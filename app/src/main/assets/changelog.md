@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.128 – 13.12.2026
+- Raumtemperatur-Lernen genauer: An deinen geteilten Lerndaten nachgerechnet trifft der gelernte Wert jetzt im Schlafzimmer ±0,33 statt ±0,38 °C und im Büro ±0,45 statt ±0,54 °C. Neuere Messwerte zählen dafür mehr als ältere (gelöscht wird nichts – fällt das Raumthermometer aus, bleibt das zuletzt Gelernte voll erhalten), und das Skript berücksichtigt, wie lange die Anlage schon läuft. Außerdem prüft es, ob ein über eine Stunde geglätteter Fühlerwert besser trifft, und nimmt ihn nur dann.
+
 ## 0.5.127 – 13.12.2026
 - Raumtemperatur-Dialog (nur Admin): neuer Knopf „Lerndaten teilen“. Er holt alle gesammelten Messwerte, die Treffsicherheit und den Lernstand aus ioBroker und gibt sie als Datei über das Teilen-Menü weiter – zum Auswerten, wie sich das Lernen weiter verbessern lässt.
 
