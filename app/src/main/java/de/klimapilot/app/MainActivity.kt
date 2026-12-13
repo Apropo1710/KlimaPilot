@@ -880,6 +880,15 @@ private fun KlimaPilotApp(appVersion: String) {
                     }
                 },
                 compare = currentAccount?.role == KlimaPilotAccount.ADMIN && RoomThermometerSettings.compare(context),
+                shareData = if (currentAccount?.role == KlimaPilotAccount.ADMIN) { {
+                    roomTempSentId = null
+                    roomTempStatusOk = null
+                    roomTempStatus = "Lerndaten werden aus ioBroker geladen …"
+                    RoomTempExport.share(context, prefs.getString("iobroker_server", null).orEmpty()) { ok, message ->
+                        roomTempStatus = message
+                        roomTempStatusOk = ok
+                    }
+                } } else null,
                 deleteAllHand = if (currentAccount?.role == KlimaPilotAccount.ADMIN) { airconId ->
                     val id = "${System.currentTimeMillis()}-${(1000..9999).random()}"
                     roomTempSentId = id
@@ -1484,6 +1493,7 @@ private fun TemperatureCard(
                     onSubmit = { thermo -> state?.indoorTemp?.let { raw -> roomTemp?.submit?.invoke(airconId, thermo, raw) } },
                     onDeleteLast = { id -> roomTemp?.delete?.invoke(airconId, id) },
                     onDeleteAllHand = roomTemp?.deleteAllHand?.let { f -> { f(airconId) } },
+                    onShareData = roomTemp?.shareData,
                     onDismiss = { showRoomTemp = false; roomTemp?.clearStatus?.invoke() }
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

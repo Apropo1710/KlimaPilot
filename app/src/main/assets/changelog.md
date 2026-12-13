@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.127 – 13.12.2026
+- Raumtemperatur-Dialog (nur Admin): neuer Knopf „Lerndaten teilen“. Er holt alle gesammelten Messwerte, die Treffsicherheit und den Lernstand aus ioBroker und gibt sie als Datei über das Teilen-Menü weiter – zum Auswerten, wie sich das Lernen weiter verbessern lässt.
+
 ## 0.5.126 – 13.12.2026
 - Raumtemperatur → Treffsicherheit: zeigt jetzt zusätzlich, wie weit der gelernte Wert in jeder Lage und zu jeder Tageszeit danebenliegt (letzte 7 Tage, größter Fehler zuerst). So sieht man, ob sich der Fehler an einer Stelle häuft – dann lässt sich dort gezielt nachbessern – oder gleichmäßig verteilt ist.
 
