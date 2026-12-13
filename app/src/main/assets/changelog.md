@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.126 – 13.12.2026
+- Raumtemperatur → Treffsicherheit: zeigt jetzt zusätzlich, wie weit der gelernte Wert in jeder Lage und zu jeder Tageszeit danebenliegt (letzte 7 Tage, größter Fehler zuerst). So sieht man, ob sich der Fehler an einer Stelle häuft – dann lässt sich dort gezielt nachbessern – oder gleichmäßig verteilt ist.
+
 ## 0.5.125 – 07.12.2026
 - Einstellungen → App-Version: neuer Schalter „Beim App-Start nach Updates suchen“. Ist er aus, erscheint beim Start kein Update-Hinweis mehr. Die Kachel selbst zeigt ein neues Update trotzdem sofort an, sobald man sie öffnet. Der Schalter gilt nur für dieses Handy.
 

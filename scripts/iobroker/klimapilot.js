@@ -1201,7 +1201,13 @@ async function roomAccuracyCheck(airconId, tr, t, thermo, sensorAt) {
     await setStateAsync(ROOM_ACCURACY_ID, JSON.stringify(data), true);
 }
 
-/** Zusammenfassung für die App: letzte 24 h, 7 Tage und je Tag (mittlerer Fehler, Tendenz, Anzahl). */
+const ROOM_DAYPARTS = [[0, 'Nacht (0–6 Uhr)'], [6, 'Morgen (6–12 Uhr)'], [12, 'Nachmittag (12–18 Uhr)'], [18, 'Abend (18–24 Uhr)']];
+
+/**
+ * Zusammenfassung für die App: letzte 24 h, 7 Tage und je Tag (mittlerer Fehler, Tendenz, Anzahl); seit
+ * 0.5.126 außerdem über 7 Tage je Lage (größter Fehler zuerst) und je Tageszeit – zeigt, ob sich der
+ * Fehler an einer Stelle häuft oder gleichmäßig verteilt ist.
+ */
 function roomAccuracySummary(list, t) {
     const sum = items => items.length ? {
         n: items.length,
@@ -1215,6 +1221,20 @@ function roomAccuracySummary(list, t) {
         d1: sum(within(86400000)),
         d7: sum(within(7 * 86400000)),
         days: Object.keys(days).sort().map(day => Object.assign({ day }, sum(days[day]))),
+        scenarios: (() => {
+            const groups = {};
+            for (const e of within(7 * 86400000)) {
+                // Einträge vor 0.5.123 tragen noch „Aus“ ohne Modus – damals immer Heizen.
+                const name = roomScenarioRename(e.scenario || '?', { f: { heat: 1 } });
+                (groups[name] = groups[name] || []).push(e);
+            }
+            return Object.keys(groups).map(name => Object.assign({ name }, sum(groups[name]))).sort((a, b) => b.mae - a.mae);
+        })(),
+        dayparts: ROOM_DAYPARTS.map(([from, name], i) => {
+            const to = i + 1 < ROOM_DAYPARTS.length ? ROOM_DAYPARTS[i + 1][0] : 24;
+            const items = within(7 * 86400000).filter(e => { const h = new Date(e.at).getHours(); return h >= from && h < to; });
+            return items.length ? Object.assign({ name }, sum(items)) : null;
+        }).filter(Boolean),
     };
 }
 let roomSensorCache = null;
