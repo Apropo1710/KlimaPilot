@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,13 +47,24 @@ internal data class RoomTempInputResult(val id: String, val ok: Boolean, val mes
 /** Treffsicherheit des Gelernten gegen frische Shelly-Werte (seit 0.5.116). mae = mittlerer Fehler, bias > 0 = zu warm. */
 internal data class RoomAccuracyStat(val n: Int, val mae: Double, val bias: Double)
 internal data class RoomAccuracyDay(val day: String, val stat: RoomAccuracyStat)
-internal data class RoomAccuracy(val d1: RoomAccuracyStat?, val d7: RoomAccuracyStat?, val days: List<RoomAccuracyDay>) {
+/** Fehler einer Gruppe über 7 Tage (Lage oder Tageszeit, seit 0.5.126). */
+internal data class RoomAccuracyGroup(val name: String, val stat: RoomAccuracyStat)
+internal data class RoomAccuracy(
+    val d1: RoomAccuracyStat?,
+    val d7: RoomAccuracyStat?,
+    val days: List<RoomAccuracyDay>,
+    val scenarios: List<RoomAccuracyGroup> = emptyList(),
+    val dayparts: List<RoomAccuracyGroup> = emptyList(),
+) {
     companion object {
         private fun stat(o: JSONObject?) = o?.takeIf { it.has("n") }?.let { RoomAccuracyStat(it.optInt("n"), it.optDouble("mae", 0.0), it.optDouble("bias", 0.0)) }
+        private fun groups(list: org.json.JSONArray?) = (0 until (list?.length() ?: 0)).mapNotNull { i ->
+            list?.optJSONObject(i)?.let { g -> stat(g)?.let { RoomAccuracyGroup(g.optString("name"), it) } }
+        }
         fun parse(o: JSONObject?): RoomAccuracy? = o?.let { a ->
             val list = a.optJSONArray("days")
             val days = (0 until (list?.length() ?: 0)).mapNotNull { i -> list?.optJSONObject(i)?.let { d -> stat(d)?.let { RoomAccuracyDay(d.optString("day"), it) } } }
-            RoomAccuracy(stat(a.optJSONObject("d1")), stat(a.optJSONObject("d7")), days)
+            RoomAccuracy(stat(a.optJSONObject("d1")), stat(a.optJSONObject("d7")), days, groups(a.optJSONArray("scenarios")), groups(a.optJSONArray("dayparts")))
         }
     }
 }
@@ -662,5 +674,14 @@ private fun RoomAccuracySection(accuracy: RoomAccuracy?) {
     if (accuracy.days.size > 1) accuracy.days.reversed().forEach { d ->
         val label = d.day.split("-").let { if (it.size == 3) "${it[2]}.${it[1]}." else d.day }
         Text("$label  ±${fmt(d.stat.mae)} °C (${d.stat.n})", color = DialogMuted, fontSize = 12.sp)
+    }
+    // Seit 0.5.126: Häuft sich der Fehler in einer Lage oder Tageszeit? (7 Tage, größter Fehler zuerst)
+    if (accuracy.scenarios.size > 1) {
+        Text("Je Lage (7 Tage):", color = DialogText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        accuracy.scenarios.forEach { g -> Text("${g.name}: ${line(g.stat)}", color = DialogMuted, fontSize = 12.sp) }
+    }
+    if (accuracy.dayparts.size > 1) {
+        Text("Je Tageszeit (7 Tage):", color = DialogText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        accuracy.dayparts.forEach { g -> Text("${g.name}: ${line(g.stat)}", color = DialogMuted, fontSize = 12.sp) }
     }
 }
