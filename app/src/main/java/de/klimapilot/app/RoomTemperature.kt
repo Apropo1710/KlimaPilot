@@ -259,6 +259,24 @@ internal class RoomTempIoBroker {
             })
         }
 
+    /**
+     * Liest mehrere JSON-Datenpunkte am Stück (seit 0.5.127, für „Lerndaten teilen“): Datenpunkt → Inhalt,
+     * fehlende oder ungültige als JSON-null.
+     */
+    fun loadJsonStates(address: String, ids: List<String>, callback: (JSONObject?, String?) -> Unit) =
+        session<JSONObject>(address, callback) { socket, finish ->
+            val out = JSONObject()
+            fun next(i: Int) {
+                if (i >= ids.size) { finish(out, null); return }
+                socket.emit("getState", ids[i], IoBrokerAck { args ->
+                    val raw = (args.getOrNull(1) as? JSONObject)?.opt("val") as? String
+                    out.put(ids[i], raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject.NULL)
+                    next(i + 1)
+                })
+            }
+            next(0)
+        }
+
     /** Sends a thermometer reading (or the deletion of a reading) to the script. */
     fun send(address: String, input: JSONObject, callback: (Boolean?, String?) -> Unit) =
         session<Boolean>(address, callback) { socket, finish ->
@@ -352,6 +370,7 @@ internal class RoomTempIoBroker {
         const val SAMPLES_ID = "0_userdata.0.KlimaPilot.roomTemp.samples"
         const val SENSOR_SAMPLES_ID = "0_userdata.0.KlimaPilot.roomTemp.sensorSamples"
         const val MODEL_ID = "0_userdata.0.KlimaPilot.roomTemp.model"
+        const val ACCURACY_ID = "0_userdata.0.KlimaPilot.roomTemp.accuracy"
     }
 }
 
@@ -378,6 +397,8 @@ internal fun RoomTempDialog(
     onOpen: () -> Unit,
     /** Admin: alle eingetragenen Werte löschen (nur angeboten, wenn ein Raumthermometer mitlernt). */
     onDeleteAllHand: (() -> Unit)? = null,
+    /** Admin: Lerndaten als Datei teilen (seit 0.5.127). */
+    onShareData: (() -> Unit)? = null,
 ) {
     var confirmAll by remember { mutableStateOf(false) }
     // Asks ioBroker right away instead of waiting for the next minute's query.
@@ -464,6 +485,9 @@ internal fun RoomTempDialog(
                         TextButton(onClick = { onDeleteLast(last.id) }, enabled = ioBrokerReachable) { Text("Löschen", color = DialogMuted, fontSize = 12.sp) }
                     }
                 }
+                if (onShareData != null) {
+                    TextButton(onClick = onShareData, enabled = ioBrokerReachable) { Text("Lerndaten teilen", color = DialogBlue, fontSize = 12.sp) }
+                }
                 if (onDeleteAllHand != null && model != null && model.handSamplesTotal > 0 && model.sensorSamplesTotal > 0) {
                     TextButton(onClick = { confirmAll = true }, enabled = ioBrokerReachable) {
                         Text("Alle ${model.handSamplesTotal} eingetragenen Werte löschen", color = DialogMuted, fontSize = 12.sp)
@@ -506,7 +530,56 @@ internal class RoomTempUi(
     val deleteAllHand: ((airconId: String) -> Unit)? = null,
     /** Admin hat „Gelernten Wert zum Vergleich zeigen“ eingeschaltet. */
     val compare: Boolean = false,
+    /** Admin: alle Lerndaten als JSON-Datei teilen (seit 0.5.127); null = nicht angeboten. */
+    val shareData: (() -> Unit)? = null,
 )
+
+/**
+ * „Lerndaten teilen“ (seit 0.5.127, Nutzerwunsch 13.12.2026): eingetragene Werte, Raumthermometer-Paare,
+ * Treffsicherheit und Lernstand aus ioBroker in eine JSON-Datei schreiben und über das Android-Teilen-Menü
+ * weitergeben – zum Auswerten von Verbesserungen am Lernen. Eigener FileProvider ([ExportFileProvider]),
+ * der FileProvider des Updaters bleibt unberührt.
+ */
+internal object RoomTempExport {
+    private val IDS = listOf(RoomTempIoBroker.SAMPLES_ID, RoomTempIoBroker.SENSOR_SAMPLES_ID, RoomTempIoBroker.ACCURACY_ID, RoomTempIoBroker.MODEL_ID)
+
+    fun share(context: Context, address: String, onResult: (ok: Boolean, message: String) -> Unit) {
+        val app = context.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        RoomTempIoBroker().loadJsonStates(address, IDS) { states, error ->
+            main.post {
+                if (states == null) { onResult(false, error ?: "Lerndaten konnten nicht geladen werden."); return@post }
+                val result = runCatching {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.GERMANY).format(java.util.Date())
+                    val dir = java.io.File(app.cacheDir, "exports").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                    val file = java.io.File(dir, "KlimaPilot-Lerndaten-$stamp.json")
+                    val doc = JSONObject().put("exportedAt", java.time.OffsetDateTime.now().toString())
+                        .put("appVersion", runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "")
+                        .put("states", states)
+                    file.writeText(doc.toString())
+                    val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".exportprovider", file)
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, file.name)
+                        clipData = android.content.ClipData.newRawUri(file.name, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, "Lerndaten teilen").apply {
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                    "${file.length() / 1024} KB"
+                }
+                result.onSuccess { onResult(true, "✓ Lerndaten bereit zum Teilen ($it).") }
+                    .onFailure { onResult(false, "✗ Teilen fehlgeschlagen: ${it.message}") }
+            }
+        }
+    }
+}
+
+/** Eigener FileProvider nur für „Lerndaten teilen“ (Pfade in `res/xml/export_paths.xml`). */
+class ExportFileProvider : androidx.core.content.FileProvider()
 
 /** "175" → 17.5, "17" → 17.0; anything outside 5–40 °C → null. */
 internal fun thermometerValue(digits: String): Double? {
