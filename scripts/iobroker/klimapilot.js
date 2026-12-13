@@ -719,7 +719,26 @@ const ROOM_MIN_MODEL = 8;   // ab 8 Messwerten: Modell, wenn es in der Kreuzprü
 // other/otherOff seit 0.5.77: eine andere Anlage am gemeinsamen Außengerät fordert an (Multisplit) – wärmt das
 // eigene Innengerät mit, besonders wenn es selbst aus ist. Ältere Messwerte haben die Merkmale nicht (zählen als 0).
 const ROOM_THAW_MS = 10 * 60000; // Abtauen + Nachlauf, in dem der Fühler nicht zählt
-const ROOM_FEATURES = ['on', 'heat', 'comp', 'runFresh', 'restFresh', 'offFresh', 'trend', 'outdoor', 'fan', 'setDiff', 'other', 'otherOff'];
+// onFresh seit 0.5.128: Anlage seit kurzem eingeschaltet (Fühler oben wird schneller warm als der Raum).
+// Ausgewertet an den echten Lerndaten vom 13.12.2026 (Export „Lerndaten teilen“): Fehler gegen frische
+// Shelly-Werte −0,03 bis −0,04 °C. Alte Werte ohne das Merkmal: aus ctx.powerMin nachgerechnet (roomSampleFeatures).
+const ROOM_FEATURES = ['on', 'heat', 'comp', 'runFresh', 'restFresh', 'offFresh', 'trend', 'outdoor', 'fan', 'setDiff', 'other', 'otherOff', 'onFresh'];
+/**
+ * Neuere Messwerte zählen mehr (seit 0.5.128): Gewicht halbiert sich je ROOM_RECENCY_HALF_LIFE_MS Abstand zum
+ * NEUESTEN Messwert der Jahreszeit (nicht zu „jetzt“) – fällt der Shelly aus oder ruht das Modell über den
+ * Sommer, bleibt das zuletzt Gelernte voll wirksam, und nichts wird gelöscht. Grund: In den Lerndaten driftet die
+ * Abweichung über Tage (das alte Modell lag am Folgetag im Mittel +0,2 °C daneben); mit 1 Tag Halbwertszeit fiel
+ * der Fehler gegen frische Shelly-Werte von 0,38/0,54 auf 0,33/0,45 °C (Schlafzimmer/Büro, Nachrechnung 13.12.).
+ */
+const ROOM_RECENCY_HALF_LIFE_MS = 86400000;
+const ROOM_RECENCY_MIN_WEIGHT = 0.01;
+
+/** Merkmale eines gespeicherten Werts, um neuere Merkmale ergänzt, die sich aus dem Rohzustand nachrechnen lassen. */
+function roomSampleFeatures(s) {
+    if (s.f.onFresh !== undefined) return s.f;
+    const pm = s.ctx && typeof s.ctx.powerMin === 'number' ? s.ctx.powerMin : null;
+    return Object.assign({}, s.f, { onFresh: Number(s.f.on) && pm !== null ? Math.exp(-pm / 240) : 0 });
+}
 const ROOM_LAMBDAS = [0.3, 1, 3, 10, 30];
 /**
  * Zusatzmerkmale (seit 0.5.120), alle aus den gespeicherten Merkmalen `f` berechnet – gelten damit auch
@@ -732,6 +751,10 @@ const ROOM_EXTRA_FEATURES = {
     trendRun: f => (Number(f.trend) || 0) * (Number(f.comp) || 0),                          // Fühlertrend, während der Raum anfordert
     trendRest: f => (Number(f.trend) || 0) * (Number(f.on) || 0) * (1 - (Number(f.comp) || 0)), // Fühlertrend in der Pause
     outdoorOn: f => (Number(f.outdoor) || 0) * (Number(f.on) || 0),                         // Außentemperatur wirkt im Betrieb anders
+    // Seit 0.5.128: Fühler minus sein Mittel der letzten 60 min – glättet das Springen mit Verdichter an/aus.
+    // In der Nachrechnung half das im Büro deutlich (0,46 → 0,38 °C), im Schlafzimmer nicht; die Kreuzprüfung
+    // entscheidet je Anlage. Ältere Werte haben es nicht (zählen als 0), dank Gewichtung nach Aktualität unschädlich.
+    smooth: f => Number(f.dev60) || 0,
 };
 const ROOM_EXTRA_GAIN = 0.02;
 const ROOM_EXTRA_RECHECK_MS = 6 * 3600 * 1000; // Auswahl höchstens alle 6 h neu (Rechenzeit), sonst die gemerkte
@@ -780,7 +803,7 @@ function roomObserve(unit, stat, now) {
     // Unbekannter Vorzustand (erster Lauf): Dauer unbekannt, gilt als „lange“.
     if (tr.power !== stat.power) { tr.powerSince = tr.power === undefined ? null : t; tr.power = stat.power; changed = true; }
     if (tr.comp !== comp) { tr.compSince = tr.comp === undefined ? null : t; tr.comp = comp; changed = true; }
-    tr.raws = (tr.raws || []).filter(([at]) => t - at <= 20 * 60000);
+    tr.raws = (tr.raws || []).filter(([at]) => t - at <= 60 * 60000); // 60 min für dev60 (seit 0.5.128, vorher 20)
     // Abtauen und die 10 min danach ausklammern: der Fühler springt dabei, das ist keine Raumtemperatur.
     // Angezeigt und gelernt wird mit dem letzten Fühlerwert davor; Messwerte werden in der Zeit abgelehnt.
     if (stat.defrosting) tr.defrostAt = t;
@@ -854,7 +877,16 @@ function roomFeatures(tr, t) {
         setDiff: on && typeof s.presetTemp === 'number' ? clamp(s.presetTemp - tr.raw, -10, 10) : 0,
         other,
         otherOff: !on && other ? 1 : 0,
+        onFresh: on ? Math.exp(-roomMinutes(tr.powerSince, t) / 240) : 0,          // 1 = gerade eingeschaltet (seit 0.5.128)
+        dev60: roomDev60(tr, t),
     };
+}
+
+/** Fühler minus Mittel der letzten 60 min (mind. 3 Werte über ≥ 30 min, sonst 0) – seit 0.5.128. */
+function roomDev60(tr, t) {
+    const recent = (tr.raws || []).filter(([at]) => t - at <= 60 * 60000);
+    if (recent.length < 3 || t - recent[0][0] < 30 * 60000) return 0;
+    return Math.round(clamp(tr.raw - recent.reduce((a, [, v]) => a + v, 0) / recent.length, -3, 3) * 100) / 100;
 }
 
 /**
@@ -974,7 +1006,10 @@ function roomFitSeason(key, samples) {
     const usable = samples.filter(s => s && s.f && typeof s.offset === 'number');
     const n = usable.length;
     const y = usable.map(s => s.offset);
-    const W = usable.map(roomSampleWeight);
+    const F = usable.map(roomSampleFeatures);
+    const times = usable.map(s => Date.parse(s.at) || 0);
+    const newest = times.length ? Math.max(...times) : 0;
+    const W = usable.map((s, i) => roomSampleWeight(s) * Math.max(ROOM_RECENCY_MIN_WEIGHT, Math.pow(0.5, (newest - times[i]) / ROOM_RECENCY_HALF_LIFE_MS)));
     const wSum = W.reduce((a, v) => a + v, 0);
     const fit = { n, using: 'none', min: n ? Math.min(...y) : 0, max: n ? Math.max(...y) : 0 };
     if (n >= ROOM_MIN_MEAN) {
@@ -984,7 +1019,7 @@ function roomFitSeason(key, samples) {
     }
     if (n >= ROOM_MIN_MODEL) {
         const evaluate = extras => {
-            const X = usable.map(s => roomVector(s.f, extras));
+            const X = F.map(f => roomVector(f, extras));
             let best = null;
             for (const lambda of ROOM_LAMBDAS) {
                 const cv = crossValidate(X, y, lambda, W);
