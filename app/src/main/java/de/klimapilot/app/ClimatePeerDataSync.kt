@@ -25,7 +25,38 @@ internal object PeerSyncSignals {
     var dataRevision by mutableIntStateOf(0)
     /** Incremented after a new pairing so the automatic peer sync restarts immediately. */
     var pairingRevision by mutableIntStateOf(0)
+    /** Incremented when a paired phone sent a new name (refreshes the list, no sync restart). */
+    var peerNamesRevision by mutableIntStateOf(0)
     var lastStatus by mutableStateOf("")
+}
+
+/**
+ * Name of this phone as shown on paired phones. Stored locally in its own file (excluded from
+ * backup/device transfer, so a new phone starts with its own Android name); each phone sends it
+ * in its peer snapshot, the other phone stores it for the trusted peer.
+ */
+internal object LocalDeviceName {
+    private const val PREFS = "klimapilot_device_name"
+    private const val KEY = "name"
+    const val MAX_LENGTH = 48
+    const val PAIRING_PLACEHOLDER = "Gekoppeltes Gerät"
+
+    fun get(context: Context): String {
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            ?.trim()?.takeIf { it.isNotEmpty() }?.let { return it.take(MAX_LENGTH) }
+        val system = runCatching {
+            android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        return (system ?: android.os.Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "KlimaPilot-Gerät").take(MAX_LENGTH)
+    }
+
+    fun set(context: Context, name: String) {
+        val normalized = name.trim().take(MAX_LENGTH)
+        if (normalized.isEmpty()) return
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, normalized).apply()
+    }
 }
 
 /**
@@ -106,7 +137,7 @@ internal class ClimatePeerDataSync(context: Context) : ClimatePeerSessionHandler
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    override fun onAuthenticated(socket: Socket, asServer: Boolean): String {
+    override fun onAuthenticated(socket: Socket, asServer: Boolean, remotePeerId: String): String {
         socket.soTimeout = IO_TIMEOUT_MS
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
@@ -119,6 +150,7 @@ internal class ClimatePeerDataSync(context: Context) : ClimatePeerSessionHandler
             remote = readFrame(input)
         }
         val result = applySnapshot(remote)
+        applyPeerName(remotePeerId, remote)
         if (result.accountsChanged || result.configChanged || result.profileEventsApplied > 0) {
             EventJournal.log("Sync", "", "vom anderen Handy übernommen: " + listOfNotNull(
                 "Konten".takeIf { result.accountsChanged }, "Räume/Geräte/Einstellungen".takeIf { result.configChanged },
@@ -136,10 +168,21 @@ internal class ClimatePeerDataSync(context: Context) : ClimatePeerSessionHandler
         return message
     }
 
+    /** Stores the name the authenticated peer sent for itself (optional field, older versions omit it). */
+    private fun applyPeerName(remotePeerId: String, remote: JSONObject) {
+        val name = remote.optString("deviceName").trim()
+        if (name.isEmpty()) return
+        val renamed = runCatching {
+            de.klimapilot.app.sync.ClimateTrustedPeerStore(appContext).renamePeer(remotePeerId, name)
+        }.getOrDefault(false)
+        if (renamed) mainHandler.post { PeerSyncSignals.peerNamesRevision++ }
+    }
+
     data class ApplyResult(val accountsChanged: Boolean, val profileEventsApplied: Int, val configChanged: Boolean = false)
 
     internal fun buildSnapshot(): JSONObject = synchronized(APPLY_LOCK) {
         val snapshot = JSONObject().put("v", PROTOCOL_VERSION)
+            .put("deviceName", LocalDeviceName.get(appContext))
         val accounts = KlimaPilotAccountRepository(appContext).load()
         if (accounts is KlimaPilotAccountLoadResult.Loaded && accounts.registry.accounts.isNotEmpty()) {
             snapshot.put("accounts", accounts.registry.toJson())

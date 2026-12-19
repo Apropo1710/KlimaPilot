@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.130 – 19.12.2026
+- Gekoppelte Handys zeigen jetzt den richtigen Namen: Unter „Geräte koppeln“ → „Gekoppelt“ steht der Name des anderen Handys (vorher „KlimaPilot-Gerät“ oder der eigene Name). Jedes Handy schickt seinen Namen beim Abgleich mit – bestehende Kopplungen werden dadurch automatisch richtig, neu koppeln ist nicht nötig. Dafür müssen beide Handys diese Version haben.
+- „Name dieses Geräts“ wird gespeichert und ist anfangs der Name des Handys aus den Android-Einstellungen.
+
 ## 0.5.129 – 19.12.2026
 - Handywechsel: Bei einer Datenübertragung auf ein neues Handy (z. B. Xiaomi-Datenübertragung) oder beim Wiederherstellen eines Backups nimmt KlimaPilot jetzt Einstellungen, Konten, Klimaprofile, Räume und die Verbindung zu den Klimaanlagen mit. Nicht übertragen wird die Kopplung mit anderen Handys – die richtest du auf dem neuen Handy einmal neu ein. Wirkt ab der nächsten Übertragung, die von dieser Version aus gemacht wird.
 

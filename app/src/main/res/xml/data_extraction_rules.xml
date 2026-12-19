@@ -3,8 +3,8 @@
   Ab Android 12: Was beim Handywechsel (Gerät zu Gerät, z. B. Xiaomi-Datenübertragung) und im
   Cloud-Backup mitgenommen wird. Einstellungen, Konten, Räume, Geräte und Profile gehen mit.
   Ausgenommen ist alles, was nur auf diesem einen Gerät gültig ist:
-  - Kopplungen mit anderen Smartphones samt Kopplungsprotokoll (das neue Handy hat eine eigene
-    Gerätekennung und wird neu gekoppelt),
+  - Kopplungen mit anderen Smartphones samt Kopplungsprotokoll und eigenem Gerätenamen (das neue
+    Handy hat eine eigene Gerätekennung, nimmt seinen eigenen Android-Namen und wird neu gekoppelt),
   - der Synchronisationszustand (enthält die Installationskennung; zwei Handys mit derselben Kennung
     würden sich gegenseitig Änderungen verschlucken – das neue Handy legt eine eigene an),
   - Reste der früheren GitHub-Anmeldung, Testdaten und der Zustand des Updaters.
@@ -16,6 +16,7 @@
         <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
         <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
+        <exclude domain="sharedpref" path="klimapilot_device_name.xml" />
         <exclude domain="sharedpref" path="klimapilot_profile_sync.xml" />
         <exclude domain="sharedpref" path="klimapilot_github.xml" />
         <exclude domain="sharedpref" path="klimapilot_update_settings.xml" />
@@ -26,6 +27,7 @@
         <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
         <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
+        <exclude domain="sharedpref" path="klimapilot_device_name.xml" />
         <exclude domain="sharedpref" path="klimapilot_profile_sync.xml" />
         <exclude domain="sharedpref" path="klimapilot_github.xml" />
         <exclude domain="sharedpref" path="klimapilot_update_settings.xml" />

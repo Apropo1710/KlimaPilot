@@ -1,13 +1,13 @@
 <!-- AUTO-PRODUCTION-STATUS:START -->
 ## Automatisch gepflegter Produktionsstatus
 
-- Quellcommit des APK-Builds: 68081fd470207df587827fffce64990a9ef3a3c4
-- App-Version / versionCode: **0.5.123 / 253**
-- Build-Zeit: 2026-12-07 12:16:20 UTC
+- Quellcommit des APK-Builds: 342974c593b4516418228aca0469da79580f85a5
+- App-Version / versionCode: **0.5.129 / 259**
+- Build-Zeit: 2026-12-19 03:46:36 UTC
 - APK-Dateiname: **KlimaPilot.apk**
 - APK-Signaturprüfung: erfolgreich (apksigner verify --print-certs)
 - Build-Artefakt: kein Actions-Artefakt; APK wird im GitHub-Release latest veröffentlicht
-- APK-SHA-256: 5f266737533952ea11edcd4cd32b15ef8caef1fd4912a2bc125e5663f69729d9
+- APK-SHA-256: 8ca302079e0f6f100a4773bc49002117f57bb53c8c19b8ef35ee1248797f55eb
 - GitHub-Release: **erfolgreich veröffentlicht**; Asset KlimaPilot.apk wurde aktualisiert.
 - Smartphone-Test: **nicht durch CI geprüft**; nur separat bestätigte Nutzerberichte gelten als Gerätetest.
 - Updater: abgeschlossen und vom Nutzer bestätigt; Installer-Code wird durch diese Dokumentationspflege nicht verändert.
@@ -46,7 +46,7 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 
 ## 4. Pairing- und Synchronisationsstatus
 
-- Kopplung: Ein-Scan-QR mit signiertem ACK, in Produktions- und Testversion; Fingerprints werden nur im Hintergrund geprüft und nicht mehr angezeigt.
+- Kopplung: Ein-Scan-QR mit signiertem ACK, in Produktions- und Testversion; Fingerprints werden nur im Hintergrund geprüft und nicht mehr angezeigt. Partnernamen kommen seit 0.5.130 über den Abgleich (Feld `deviceName`), nicht über das Pairing.
 - Abgleich zwischen gekoppelten Geräten: Konten, Klimaprofile (inkl. aktivem Profil und individuellen Einstellungen), Räume, Geräte, WF-RAC-Modulidentitäten, ioBroker-Adresse. Automatisch bei geöffneter App, alle 30 s. Details in `LOCAL_WIFI_SYNC_DESIGN.md`, Abschnitt 6.
 - Aktueller Zustand der Klimaanlage: jedes Smartphone liest ihn direkt per WF-RAC alle 10 s (kein ioBroker nötig).
 - ioBroker-Profilsync läuft unverändert parallel; die gemeinsame `ClimateProfileSyncEngine` sorgt für gleiche Konfliktregeln.
@@ -81,6 +81,7 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 - 0.5.55: Schalter in Blau; lange Texte in `KlimaPilotAlertDialog` scrollen innerhalb des Dialogs, Dialog hält Abstand zu Status- und Navigationsleiste.
 - 0.5.62: Sperrt das WLAN-Modul die Steuerung nach einem Befehl eines anderen Geräts (Handy, Fernbedienung, Skript) für bis zu 10 s, wartet die App die Sperre ab und sendet den Befehl einmal erneut, statt sofort „wird gerade von einem anderen Gerät gesteuert“ zu melden (Anlass: Diagnose 24.11. 00:45 und 06:35 Schlafzimmer; vorher Wartezeit 0). Längere Sperren melden weiterhin den Fehler. Nicht am Gerät bestätigt.
 - 0.5.57: Entfernt als tote Reste: `WfRacConnectionCard` (alte Verbindungskachel mit Geräteinfo, nirgends mehr angezeigt) und die nur dort genutzte `WfRacConnectionRepository`.
+- 0.5.130 (19.12.2026): **Name gekoppelter Geräte** (Fehler, Nutzer 19.12.2026, Screenshots 0.5.129): Das einladende Handy speicherte den Partner fest als „KlimaPilot-Gerät“, das scannende den eigenen Namen aus „Name dieses Geräts“. Jetzt: eigener Name dauerhaft in `klimapilot_device_name` (`LocalDeviceName`, Standard Android-Gerätename `Settings.Global.DEVICE_NAME`, sonst `Build.MODEL`; vom Backup/Handywechsel ausgenommen), wird als optionales Feld `deviceName` im Peer-Snapshot gesendet; `ClimatePeerTcp.authenticateAs*` gibt die authentifizierte Peer-ID zurück, `ClimatePeerSessionHandler.onAuthenticated` erhält sie, `ClimateTrustedPeerStore.renamePeer` setzt den Namen nur bei bereits gekoppelten Geräten. Beim Koppeln speichern beide Seiten zunächst „Gekoppeltes Gerät“. Pairing-Protokoll und Updater unverändert; bestehende Kopplungen werden beim nächsten Abgleich korrigiert, sobald beide Handys 0.5.130 haben. Unit-Tests für `renamePeer` und Rückgabe der Peer-ID. Nur CI, nicht am Gerät bestätigt.
 - 0.5.129 (19.12.2026): Backup/Handywechsel: `allowBackup` war `false`, daher hat die Xiaomi-Datenübertragung beim Handywechsel der Frau KlimaPilot nicht mitgenommen. Jetzt `allowBackup="true"` mit `res/xml/data_extraction_rules.xml` (ab Android 12, Cloud-Backup und Gerät-zu-Gerät) und `res/xml/backup_rules.xml` (bis Android 11), beide mit gleicher Ausschlussliste: Kopplungen (`klimapilot_trusted_peers_v1`, Test-Peers, `klimapilot_peer_event_log`), `klimapilot_profile_sync` (enthält `installationId`; doppelte Kennung auf zwei Handys würde Ereignis-IDs `installationId:sequence` kollidieren lassen – das neue Handy legt eine eigene an und meldet seine Profile wie bei einer Erstinitialisierung), alte GitHub-Anmeldung, `klimapilot_update_settings`, `autosetup-test`. Mitgenommen werden u. a. Einstellungen, Konten, Klimaprofile und `wf_rac_identities`. Updater-Code unverändert. Ob Xiaomi die per APK installierte App selbst mitnimmt, entscheidet Xiaomi. Nur CI, nicht am Gerät bestätigt.
 - 0.5.128 (13.12.2026): **Lernen an echten Daten verbessert** (Export „Lerndaten teilen“ vom 13.12., 1007/1321 Shelly-Paare, 67/77 Handwerte). Nachrechnung stündlich neu gelernt, geprüft gegen frische Shelly-Werte (≤ 10 min) vom 07.–13.12.: altes Skript 0,38/0,54 °C (Schlafzimmer/Büro, passt zur Anzeige in der App), neues 0,33/0,45 °C. Geprüft und verworfen: andere Gewichtung alter Shelly-Paare (kein Gewinn), Gradient Boosting statt linearem Modell (schlechter), Weiterrechnen vom letzten Shelly-Wert bei Ausfall (mit Aktualitätsgewicht kein Gewinn mehr). Übernommen: (1) Gewicht je Messwert halbiert sich je Tag Abstand zum neuesten Wert derselben Jahreszeit (`ROOM_RECENCY_HALF_LIFE_MS`, mind. 1 %) – größter Effekt, die Abweichung driftet über Tage; nichts wird gelöscht, bei Shelly-Ausfall/Sommerpause bleibt der letzte Stand voll wirksam. (2) Merkmal `onFresh` (exp(−Minuten seit Einschalten/240), alte Werte aus `ctx.powerMin`). (3) Zusatzmerkmal `smooth` (`f.dev60`, Fühler minus 60-min-Mittel, `tr.raws` dafür 60 statt 20 min) – nur per Kreuzprüfung je Anlage; in der Nachrechnung nur im Büro hilfreich, ab jetzt erst gesammelt. Lokal mit Node am echten Skriptcode nachgerechnet (Fit ~0,35 s mit Auswahl, sonst ~50 ms); nur CI, nicht am Gerät bestätigt.
 - 0.5.127 (13.12.2026): „Lerndaten teilen“ im Raumtemperatur-Dialog (nur Admin, Nutzerwunsch statt Export über den ioBroker-Admin): `RoomTempExport` liest `roomTemp.samples`, `sensorSamples`, `accuracy` und `model` in einer Sitzung (`RoomTempIoBroker.loadJsonStates`), schreibt `cache/exports/KlimaPilot-Lerndaten-<Zeit>.json` (alte Exporte werden dabei gelöscht) und teilt sie per `ACTION_SEND`. Eigener `ExportFileProvider` (Authority `…exportprovider`, `res/xml/export_paths.xml`) – FileProvider und `file_paths.xml` des Updaters unverändert. Zweck: Verbesserungsideen (geglätteter Fühlerwert, Weiterrechnen vom letzten Shelly-Wert, Gewichtung alter Shelly-Paare) an echten Daten durchrechnen, bevor sie eingebaut werden. Nur CI, nicht am Gerät bestätigt.
@@ -252,7 +253,8 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 
 ## 8. Verbindliche Regeln
 
-- Updater und Installationsablauf dürfen **niemals geändert** werden: `ACTION_VIEW` + `application/vnd.android.package-archive` + FileProvider + URI-Leseberechtigung + ClipData + `REQUEST_INSTALL_PACKAGES` im Manifest (nur reine Layout-Änderungen nach ausdrücklichem Wunsch).
+- Updater und Installationsablauf dürfen **niemals geändert** werden: `ACTION_VIEW` + `application/vnd.android.package-archive` + FileProvider + URI-Leseberechtigung + ClipData + `REQUEST_INSTALL_PACKAGES` im Manifest, ebenso Updateprüfung, Versionsvergleich, GitHub-Abruf, APK-Download und -Prüfung sowie wann geprüft, geladen, installiert oder hingewiesen wird.
+- **Ausnahme Design (Nutzerfreigabe 08.12.2026, dauerhaft):** Rein optische Änderungen an der Kachel „App-Version“ (`GithubUpdateCard.kt`) und am Update-Hinweis beim Start – Farben, Größen, Abstände, Texte, Anordnung, Schalter-/Knopfgröße – sind ohne gesonderte Freigabe erlaubt, solange Update-Code und Update-Vorgang unverändert bleiben. Im Zweifel gilt die Sperre.
 - Änderungen zuerst auf `test` durch die CI prüfen lassen, erst bei grünem Lauf nach `main`. Produktionsbuild nur über Push auf `main`; ausgeliefert wird nur die Produktionsversion.
 - Commits, die nur Dokumentation auf `main` ändern, mit `[skip ci]` kennzeichnen, damit kein Release entsteht.
 - Bestehende ioBroker-Verbindung, WF-RAC-Steuerung und Produktionsdaten schützen.
@@ -281,6 +283,10 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 5. Firmware 033/222 (beide Anlagen seit 01./02.12.2026): Stabilität beobachten (leere Antworten, stündliche Aussetzer/ECONNREFUSED). Ungetestet: ob die Schreibsperre unter V2 (laut Referenz 1 s) zwischen Geräten wirkt.
 6. Bei Gelegenheit bestätigen: Seit 0.5.117 fällt das Skript nach einer leeren HTTPS-Antwort nicht mehr auf HTTP zurück (nur CI; Rohdaten dafür bisher nicht ausgewertet).
 7. Gerätetest: „Entfernen“ in „Geräte koppeln“ (Luftfeuchtigkeit am 06.12. bestätigt).
+
+**Sammelliste fürs nächste Update (wird gebündelt umgesetzt):**
+- Einstellungen → „Zeitpläne verwenden“ → Jahreszeit: Bei 115 % Schrift wird „Übergang“ abgeschnitten (Nutzer 08.12.2026). „Jahreszeit“ als Überschrift darüber, die drei Knöpfe darunter über die volle Breite.
+- Passwort im Klartext anzeigen (Nutzer 19.12.2026, aufgefallen bei der Anmeldung nach Neuinstallation): Augen-Symbol (`Visibility`/`VisibilityOff`, „Passwort anzeigen“/„Passwort verbergen“) als `trailingIcon` in **allen** Passwortfeldern von `KlimaPilotAccounts.kt` – Anmeldung/Einrichtung (Zustände `showPassword`/`showConfirmation` existieren schon, werden aber nie umgeschaltet), „Eigenes Passwort ändern“, „Benutzer anlegen“, „Passwort zurücksetzen“, jeweils auch „Passwort wiederholen“. Vorbild: HomePilot (dort in allen Passwortfeldern vorhanden, geprüft 19.12.2026).
 
 **Offene Ideen (gesammelt, noch nicht entschieden – nicht vergessen):**
 - Takten verringern mit den Shellys (Idee Nutzer 28.11.2026): Das ioBroker-Skript führt den Sollwert der Anlage im Hintergrund nach, damit im Raum der eigentliche Sollwert gehalten wird – mit größerer, selbst gewählter Hysterese (z. B. ±0,5 °C um den Wunschwert) für längere Läufe und weniger Starts. Zu klären vorher: echte Taktrate und Raumschwankung 1–2 Wochen mit Shelly-Werten messen; Multisplit (gemeinsamer Verdichter) begrenzt den Nutzen; Befehle nur an Umschaltpunkten (grob 2–6/h je Raum), keine Zusatzabfragen; jeder Befehl beendet Eco (Test 29.11. offen); Handbedienung (Fernbedienung, zweites Handy) muss erkannt werden und Vorrang haben; Rückfall auf den echten Sollwert, wenn Shelly-Wert veraltet oder ioBroker weg; App zeigt Wunsch- und Anlagen-Sollwert verständlich. Wenn umgesetzt: Schalter je Raum, Standard aus, nur Admin. Widerspricht der Entscheidung vom 26.11. (keine Regelung nach Raumtemperatur) – nur auf ausdrücklichen Wunsch.

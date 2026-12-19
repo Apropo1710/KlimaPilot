@@ -1,5 +1,6 @@
 package de.klimapilot.app.sync
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,12 +28,11 @@ class ClimatePeerTcpJvmTest {
         try {
             val accepted = executor.submit<Boolean> {
                 listener.accept().use {
-                    ClimatePeerTcp.authenticateAsServer(it, server, serverTrust)
-                    true
+                    ClimatePeerTcp.authenticateAsServer(it, server, serverTrust) == client.getOrCreateIdentity().peerId
                 }
             }
             Socket(InetAddress.getLoopbackAddress(), listener.localPort).use {
-                ClimatePeerTcp.authenticateAsClient(it, client, clientTrust)
+                assertEquals(server.getOrCreateIdentity().peerId, ClimatePeerTcp.authenticateAsClient(it, client, clientTrust))
             }
             assertTrue(accepted.get(15, TimeUnit.SECONDS))
         } finally {
