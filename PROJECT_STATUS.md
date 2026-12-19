@@ -1,14 +1,14 @@
 <!-- AUTO-PRODUCTION-STATUS:START -->
 ## Automatisch gepflegter Produktionsstatus
 
-- Quellcommit des APK-Builds: d6d9b79c0647b902de31c17109536c6ac08c04f4
-- App-Version / versionCode: **0.5.128 / 258**
-- Build-Zeit: 2026-12-13 21:17:31 UTC
+- Quellcommit des APK-Builds: 342974c593b4516418228aca0469da79580f85a5
+- App-Version / versionCode: **0.5.129 / 259**
+- Build-Zeit: 2026-12-19 03:46:36 UTC
 - APK-Dateiname: **KlimaPilot.apk**
 - APK-Signaturprüfung: erfolgreich (apksigner verify --print-certs)
 - Build-Artefakt: kein Actions-Artefakt; APK wird im GitHub-Release latest veröffentlicht
-- APK-SHA-256: 76cb987b0b50bfd8d3b7c89840164ff3b45a94013cc5a1831bbc9eebab528b1d
-- GitHub-Release: **erfolgreich veröffentlicht**; Asset KlimaPilot.apk wurde aktualisiert.
+- APK-SHA-256: 8ca302079e0f6f100a4773bc49002117f57bb53c8c19b8ef35ee1248797f55eb
+- GitHub-Release: Veröffentlichung wird in diesem Workflow nach dem Statuscommit abgeschlossen.
 - Smartphone-Test: **nicht durch CI geprüft**; nur separat bestätigte Nutzerberichte gelten als Gerätetest.
 - Updater: abgeschlossen und vom Nutzer bestätigt; Installer-Code wird durch diese Dokumentationspflege nicht verändert.
 - ChatGPT-Bibliotheksakte: separate Langzeit-/Historienakte; wird durch diesen Workflow nicht verändert.
