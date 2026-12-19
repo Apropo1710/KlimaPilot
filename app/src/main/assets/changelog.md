@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.131 – 19.12.2026
+- Updates installieren sich jetzt auf eine neue Art: Die Frage nach „Apps unbekannter Herkunft“ sollte nicht mehr bei jedem Update kommen. Nur die Prüfung durch Google Play Protect bleibt.
+- KlimaPilot schließt sich beim Update kurz. Danach kommt die Nachricht „KlimaPilot wurde aktualisiert“, und wo das Handy es erlaubt, öffnet sich die App von selbst wieder.
+- Dieses eine Update kommt noch auf dem alten Weg, ab dem nächsten gilt der neue.
+
 ## 0.5.130 – 19.12.2026
 - Gekoppelte Handys zeigen jetzt den richtigen Namen: Unter „Geräte koppeln“ → „Gekoppelt“ steht der Name des anderen Handys (vorher „KlimaPilot-Gerät“ oder der eigene Name). Jedes Handy schickt seinen Namen beim Abgleich mit – bestehende Kopplungen werden dadurch automatisch richtig, neu koppeln ist nicht nötig. Dafür müssen beide Handys diese Version haben.
 - „Name dieses Geräts“ wird gespeichert und ist anfangs der Name des Handys aus den Android-Einstellungen.

@@ -1,8 +1,6 @@
 package de.klimapilot.app
 
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
 
 @Composable
@@ -113,15 +110,9 @@ internal fun GithubUpdateCard(appVersion: String) {
                                     if (archive.packageName != context.packageName) {
                                         error("Die APK gehört zu einer anderen App: " + archive.packageName)
                                     }
-                                    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "application/vnd.android.package-archive")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        clipData = ClipData.newUri(context.contentResolver, "KlimaPilot APK", uri)
-                                    }
-                                    status = "APK geprüft. Android-Installationsdialog wird geöffnet …"
-                                    context.startActivity(intent)
-                                    status = "Android-Installationsdialog wurde angefordert. Bitte die Installation dort bestätigen."
+                                    // Seit 0.5.131 (Nutzerfreigabe 19.12.2026, wie HomePilot 1.58.0): PackageInstaller-Sitzung, ACTION_VIEW nur als Rückfall.
+                                    status = "APK geprüft. Update wird installiert …"
+                                    status = ApkInstaller.install(context, file, newerVersion!!)
                                 } catch (error: Exception) {
                                     status = "Update fehlgeschlagen: " + (error.message ?: error.javaClass.simpleName)
                                 } finally {
