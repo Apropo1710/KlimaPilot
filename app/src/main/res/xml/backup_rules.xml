@@ -5,6 +5,7 @@
     <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
     <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
     <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
+    <exclude domain="sharedpref" path="klimapilot_device_name.xml" />
     <exclude domain="sharedpref" path="klimapilot_profile_sync.xml" />
     <exclude domain="sharedpref" path="klimapilot_github.xml" />
     <exclude domain="sharedpref" path="klimapilot_update_settings.xml" />

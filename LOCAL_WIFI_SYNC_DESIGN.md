@@ -77,7 +77,7 @@ TLS/mTLS wurde nach ausdrücklicher Nutzerentscheidung verworfen. TCP ist nicht 
 ## 6. Datenabgleich nach der Authentifizierung (umgesetzt)
 
 - Rahmen: Magic `KPSD`, 4-Byte-Länge, UTF-8-JSON, höchstens 4 MiB, Lese-Timeout 20 s, Protokollversion 1. Client sendet zuerst, Server antwortet; beide Seiten wenden den empfangenen Stand an.
-- Inhalt: Kontenliste; neuestes Profilereignis je (Gerätekennung, Profil) aus Outbox und Peer-Ereignisprotokoll (inkl. über ioBroker gelernter Ereignisse); Admin-Konfiguration mit Änderungszeit; ioBroker-Adresse.
+- Inhalt: Kontenliste; neuestes Profilereignis je (Gerätekennung, Profil) aus Outbox und Peer-Ereignisprotokoll (inkl. über ioBroker gelernter Ereignisse); Admin-Konfiguration mit Änderungszeit; ioBroker-Adresse; eigener Gerätename `deviceName` (seit 0.5.130, optional). Der Empfänger speichert ihn als Namen des authentifizierten Partners (`ClimateTrustedPeerStore.renamePeer`, nur bereits gekoppelte Geräte); fehlt das Feld (ältere Version), bleibt der gespeicherte Name. Beim Koppeln selbst wird kein Name übertragen, beide Seiten speichern zunächst „Gekoppeltes Gerät“.
 - Profilereignisse laufen durch `ClimateProfileSyncEngine` (Versionsvergleich, Gerätezuordnung über `syncDeviceKey`, Fehlerisolation); Wiederholungen sind idempotent.
 - Konten: höhere Revision gewinnt; bei gleicher Revision und anderem Inhalt entscheidet ein SHA-256-Digest, sodass beide Geräte gleich enden. Beschädigte lokale Daten werden nie überschrieben.
 - Konfiguration: neuere Änderungszeit gewinnt (nur Administratoren können Räume/Geräte ändern). WF-RAC-Modulidentitäten werden übernommen; jedes Handy registriert sich beim ersten Befehl selbst am Modul.

@@ -58,7 +58,7 @@ internal fun ClimatePairingSettingsCard() {
     val responseFactory = remember(identityStore) { ClimatePairingResponse(identityStore) }
     var controller by remember { mutableStateOf<ClimatePairingSessionController?>(null) }
     var localFingerprint by remember { mutableStateOf<String?>(null) }
-    var displayName by remember { mutableStateOf("KlimaPilot-Gerät") }
+    var displayName by remember { mutableStateOf(LocalDeviceName.get(context)) }
     var qrPayload by remember { mutableStateOf<String?>(null) }
     var scannedInvitationPayload by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<ClimatePairingSessionController.PendingConfirmation?>(null) }
@@ -128,7 +128,7 @@ internal fun ClimatePairingSettingsCard() {
                             ?: throw IllegalArgumentException("Die signierte Antwort ist ungültig oder gehört nicht zu dieser Einladung.")
                         active.confirmOutgoingResponseAndCreateAcknowledgement(
                             confirmation = confirmation,
-                            displayName = "KlimaPilot-Gerät",
+                            displayName = LocalDeviceName.PAIRING_PLACEHOLDER,
                             createAcknowledgement = { response, now ->
                                 ClimatePairingAcknowledgement.create(identityStore, response, now).toPayload()
                             }
@@ -202,7 +202,7 @@ internal fun ClimatePairingSettingsCard() {
             try {
                 val (network, _) = findWifi()
                 val active = getController()
-                val response = active.confirmIncomingInvitation(confirmation, displayName)
+                val response = active.confirmIncomingInvitation(confirmation, LocalDeviceName.PAIRING_PLACEHOLDER)
                 val invitation = ClimatePairingInvitation.parseAndVerify(
                     scannedInvitationPayload ?: throw IllegalStateException("Die Einladungssitzung ist nicht verfügbar.")
                 ) ?: throw IllegalStateException("Die Einladungssitzung ist abgelaufen.")
@@ -234,8 +234,8 @@ internal fun ClimatePairingSettingsCard() {
     val panel = androidx.compose.ui.graphics.Color(0xFFE3EEF7)
     val muted = androidx.compose.ui.graphics.Color(0xFF63748A)
     val textMain = androidx.compose.ui.graphics.Color(0xFF172334)
-    // Liste neu lesen nach Koppeln/Entfernen (pairingRevision ändert sich dann).
-    val pairedPeers = remember(PeerSyncSignals.pairingRevision, trustedStore) { trustedStore.trustedPeers() }
+    // Liste neu lesen nach Koppeln/Entfernen und wenn ein Partner seinen Namen geschickt hat.
+    val pairedPeers = remember(PeerSyncSignals.pairingRevision, PeerSyncSignals.peerNamesRevision, trustedStore) { trustedStore.trustedPeers() }
     val pairedCount = pairedPeers.size
     var removeCandidate by remember { mutableStateOf<ClimateTrustedPeerStore.TrustedPeer?>(null) }
     // Keep the card open while a pairing session is running.
@@ -250,7 +250,7 @@ internal fun ClimatePairingSettingsCard() {
                 Text(if (open) "⌃" else "⌄", color = muted, fontSize = 20.sp)
             }
             if (open) {
-            OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(48) }, label = { Text("Name dieses Geräts") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(LocalDeviceName.MAX_LENGTH); LocalDeviceName.set(context, displayName) }, label = { Text("Name dieses Geräts") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (pending != null) {
                 Text("Mit diesem Gerät koppeln?", color = textMain, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
