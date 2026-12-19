@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.129 – 19.12.2026
+- Handywechsel: Bei einer Datenübertragung auf ein neues Handy (z. B. Xiaomi-Datenübertragung) oder beim Wiederherstellen eines Backups nimmt KlimaPilot jetzt Einstellungen, Konten, Klimaprofile, Räume und die Verbindung zu den Klimaanlagen mit. Nicht übertragen wird die Kopplung mit anderen Handys – die richtest du auf dem neuen Handy einmal neu ein. Wirkt ab der nächsten Übertragung, die von dieser Version aus gemacht wird.
+
 ## 0.5.128 – 13.12.2026
 - Raumtemperatur-Lernen genauer: An deinen geteilten Lerndaten nachgerechnet trifft der gelernte Wert jetzt im Schlafzimmer ±0,33 statt ±0,38 °C und im Büro ±0,45 statt ±0,54 °C. Neuere Messwerte zählen dafür mehr als ältere (gelöscht wird nichts – fällt das Raumthermometer aus, bleibt das zuletzt Gelernte voll erhalten), und das Skript berücksichtigt, wie lange die Anlage schon läuft. Außerdem prüft es, ob ein über eine Stunde geglätteter Fühlerwert besser trifft, und nimmt ihn nur dann.
 

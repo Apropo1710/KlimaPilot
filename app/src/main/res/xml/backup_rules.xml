@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bis Android 11. Gleiche Ausnahmen wie data_extraction_rules.xml (Begründung dort). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="klimapilot_trusted_peers_v1.xml" />
+    <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
+    <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
+    <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
+    <exclude domain="sharedpref" path="klimapilot_profile_sync.xml" />
+    <exclude domain="sharedpref" path="klimapilot_github.xml" />
+    <exclude domain="sharedpref" path="klimapilot_update_settings.xml" />
+    <exclude domain="sharedpref" path="autosetup-test.xml" />
+</full-backup-content>
