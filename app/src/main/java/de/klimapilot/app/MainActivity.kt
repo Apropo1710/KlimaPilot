@@ -857,8 +857,12 @@ private fun KlimaPilotApp(appVersion: String) {
             todayEnergyKwh = energyUnits.firstOrNull { it.airconId == selectedDevice?.wfRacAirconId }
                 ?.let { EnergyMath.todayKwh(it, currentAirconState?.runEnergyKwh, java.time.LocalDateTime.now()) },
             energyPrice = energyPrice,
-            filtersDue = energyUnits.firstOrNull { it.airconId == selectedDevice?.wfRacAirconId }
-                ?.let { unit -> filterConfig?.dueFilters(unit) }.orEmpty(),
+            filterDueDeviceIds = filterConfig?.let { config ->
+                devices.filter { device ->
+                    energyUnits.firstOrNull { it.airconId == device.wfRacAirconId && device.wfRacAirconId.isNotBlank() }
+                        ?.let { unit -> config.dueFilters(unit).isNotEmpty() } == true
+                }.map { it.id }.toSet()
+            }.orEmpty(),
             roomTemp = RoomTempUi(
                 models = roomTempModels,
                 reachable = roomTempReachable,
@@ -915,14 +919,7 @@ private fun KlimaPilotApp(appVersion: String) {
                         roomTempRefresh++
                     }
                 },
-            ),
-            onFilterDone = { kind ->
-                energyUnits.firstOrNull { it.airconId == selectedDevice?.wfRacAirconId }?.let { unit ->
-                    FilterIoBroker().update(prefs.getString("iobroker_server", null).orEmpty(), { it.cleaned(kind, unit) }) { result, _ ->
-                        result?.let { filterConfig = it }
-                    }
-                }
-            }
+            )
         )
         if (showEnergy) EnergyDialog(devices.toList(), selectedDevice) { showEnergy = false }
         if (showExitConfirm) KlimaPilotAlertDialog(
@@ -1096,8 +1093,7 @@ private fun MainScreen(
     onShowEnergy: () -> Unit,
     todayEnergyKwh: Double?,
     energyPrice: Double,
-    filtersDue: List<Triple<FilterKind, Int, Int>> = emptyList(),
-    onFilterDone: (FilterKind) -> Unit = {},
+    filterDueDeviceIds: Set<String> = emptySet(),
     roomTemp: RoomTempUi? = null
 ) {
     Column(
@@ -1175,6 +1171,10 @@ private fun MainScreen(
                         selected = selectedRoom == room,
                         onClick = { onRoomSelect(room) },
                         label = { Text(room, maxLines = 1) },
+                        // Small mark while a filter of a unit in this room is due; disappears after "Gereinigt" in the settings.
+                        trailingIcon = if (allDevices.any { it.room == room && it.id in filterDueDeviceIds }) {
+                            { FilterDueMark(selectedRoom == room) }
+                        } else null,
                         // Selected: solid blue with white text, so the shown unit is obvious at a glance.
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF1769AA),
@@ -1204,6 +1204,9 @@ private fun MainScreen(
                             selected = selectedDeviceId == device.id,
                             onClick = { onDeviceSelect(device.id) },
                             label = { Text(device.name, maxLines = 1, softWrap = false) },
+                            trailingIcon = if (device.id in filterDueDeviceIds) {
+                                { FilterDueMark(selectedDeviceId == device.id) }
+                            } else null,
                             // Selected: solid blue with white text, so the shown unit is obvious at a glance.
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color(0xFF1769AA),
@@ -1245,8 +1248,6 @@ private fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Spacer(Modifier.height(8.dp))
-
-        filtersDue.forEach { (kind, days, interval) -> FilterReminder(kind, days, interval) { onFilterDone(kind) } }
 
         ClimateProfilesSection(
             deviceId = selectedDeviceId,

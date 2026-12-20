@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -223,18 +225,19 @@ internal class FilterIoBroker {
     }
 }
 
-/** Small reminder on the unit page, shown only when cleaning is due. */
+/**
+ * Small, unobtrusive mark on the room (and unit) button while a filter of that unit is due.
+ * Replaces the large banner on the unit page (user request 20.12.2026); it stays until the filter
+ * is set to "Gereinigt" in the settings.
+ */
 @Composable
-internal fun FilterReminder(kind: FilterKind, days: Int, intervalDays: Int, onDone: () -> Unit) {
-    Surface(color = Color(0xFFFFF3E0), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(kind.reminder, color = Color(0xFF8A4B0F), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("$days von $intervalDays Betriebstagen seit der letzten Reinigung", color = Color(0xFF8A4B0F), fontSize = 12.sp)
-            }
-            TextButton(onClick = onDone) { Text("Erledigt", color = Color(0xFF8A4B0F), fontWeight = FontWeight.SemiBold) }
-        }
-    }
+internal fun FilterDueMark(selected: Boolean) {
+    Icon(
+        Icons.Outlined.CleaningServices,
+        contentDescription = "Filter reinigen",
+        tint = if (selected) Color(0xFFFFCC80) else Color(0xFFD9822B),
+        modifier = Modifier.size(15.dp)
+    )
 }
 
 /** Settings card: interval and the state of each unit, with "cleaned" per unit. */

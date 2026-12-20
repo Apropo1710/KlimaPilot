@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.132 – 20.12.2026
+- Filter-Erinnerung dezenter: Statt des großen orangen Balkens auf der Anlagenseite erscheint jetzt nur ein kleines Besen-Symbol am Raum-Knopf oben (bei mehreren Anlagen in einem Raum auch am Knopf der Anlage). So siehst du es auch, wenn gerade ein anderer Raum offen ist.
+- Das Symbol bleibt, bis du den Filter in den Einstellungen unter „Filter-Erinnerung“ auf „Gereinigt“ setzt.
+
 ## 0.5.131 – 19.12.2026
 - Updates installieren sich jetzt auf eine neue Art: Die Frage nach „Apps unbekannter Herkunft“ sollte nicht mehr bei jedem Update kommen. Nur die Prüfung durch Google Play Protect bleibt.
 - KlimaPilot schließt sich beim Update kurz. Danach kommt die Nachricht „KlimaPilot wurde aktualisiert“, und wo das Handy es erlaubt, öffnet sich die App von selbst wieder.
