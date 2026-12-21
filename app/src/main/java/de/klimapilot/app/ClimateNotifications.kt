@@ -266,7 +266,7 @@ internal object HintRules {
                 val baseline = s.filter.cleanedMinutes(unit, kind)
                 result += HintFinding(
                     HintKind.FILTER, "filter:${unit.airconId}:${kind.name}:$baseline",
-                    kind.reminder, "$room: $days Betriebstage (je 24 h Laufzeit) seit der letzten Reinigung. In der App mit „Erledigt“ bestätigen."
+                    kind.reminder, "$room: $days Betriebstage (je 24 h Laufzeit) seit der letzten Reinigung. Nach dem Reinigen in den Einstellungen unter „Filter-Erinnerung“ auf „Gereinigt“ setzen."
                 )
             }
             val lastOk = unit.lastPollAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }

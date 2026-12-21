@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.133 – 21.12.2026
+- Die Benachrichtigung „Filter reinigen“ nennt jetzt den richtigen Weg: nach dem Reinigen in den Einstellungen unter „Filter-Erinnerung“ auf „Gereinigt“ setzen (der Knopf „Erledigt“ auf der Anlagenseite ist seit 0.5.132 weg).
+
 ## 0.5.132 – 20.12.2026
 - Filter-Erinnerung dezenter: Statt des großen orangen Balkens auf der Anlagenseite erscheint jetzt nur ein kleines Besen-Symbol am Raum-Knopf oben (bei mehreren Anlagen in einem Raum auch am Knopf der Anlage). So siehst du es auch, wenn gerade ein anderer Raum offen ist.
 - Das Symbol bleibt, bis du den Filter in den Einstellungen unter „Filter-Erinnerung“ auf „Gereinigt“ setzt.
