@@ -261,6 +261,7 @@ Diese Datei ist die **einzige maßgebliche Quelle für den aktuellen Projekt-, B
 
 ## 8. Verbindliche Regeln
 
+- **Keine Änderung ohne Auftrag (Nutzervorgabe 21.12.2026):** Fragen des Nutzers werden nur beantwortet. Was dabei auffällt (Fehler, veraltete Texte, Verbesserungen), kommt auf die „Sammelliste fürs nächste Update“ (Abschnitt 10) und wird dem Nutzer genannt – Code, Commits und Releases nur auf ausdrücklichen Auftrag. Anlass: 0.5.133 wurde nach einer reinen Frage ungefragt geändert und veröffentlicht.
 - Updater und Installationsablauf dürfen **niemals geändert** werden: seit 0.5.131 Installation über `PackageInstaller`-Sitzung (`ApkInstaller.kt`) mit Rückfall auf `ACTION_VIEW` + `application/vnd.android.package-archive` + FileProvider + URI-Leseberechtigung + ClipData, `REQUEST_INSTALL_PACKAGES` im Manifest, ebenso Updateprüfung, Versionsvergleich, GitHub-Abruf, APK-Download und -Prüfung sowie wann geprüft, geladen, installiert oder hingewiesen wird.
 - **Ausnahme Design (Nutzerfreigabe 08.12.2026, dauerhaft):** Rein optische Änderungen an der Kachel „App-Version“ (`GithubUpdateCard.kt`) und am Update-Hinweis beim Start – Farben, Größen, Abstände, Texte, Anordnung, Schalter-/Knopfgröße – sind ohne gesonderte Freigabe erlaubt, solange Update-Code und Update-Vorgang unverändert bleiben. Im Zweifel gilt die Sperre.
 - Änderungen zuerst auf `test` durch die CI prüfen lassen, erst bei grünem Lauf nach `main`. Produktionsbuild nur über Push auf `main`; ausgeliefert wird nur die Produktionsversion.
