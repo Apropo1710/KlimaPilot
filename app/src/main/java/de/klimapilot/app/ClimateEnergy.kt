@@ -3,6 +3,9 @@ package de.klimapilot.app
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.Icons
@@ -565,6 +568,8 @@ internal class EnergyScriptInstaller(private val context: Context) {
 
 private val EnergyBlue = Color(0xFF1769AA)
 
+private const val ENERGY_RELOAD_MS = 5 * 60_000L
+
 /** Same look as the selection buttons in the rest of the app: blue when selected. */
 @Composable
 private fun EnergyPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -610,13 +615,36 @@ internal fun EnergyDialog(devices: List<UserDevice>, selectedDevice: UserDevice?
     var refresh by remember { mutableStateOf(0) }
     var pendingPrice by remember { mutableStateOf<Double?>(null) }
 
+    // Reload every 5 minutes while visible and whenever the app returns to the foreground. Until 0.5.133 the
+    // view loaded only once: left open overnight it still showed the evening before (seen 23.12.2026).
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        var first = true
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (first) first = false else refresh++
+            while (true) {
+                delay(ENERGY_RELOAD_MS)
+                refresh++
+            }
+        }
+    }
+    // Day of the last load: a view on "today" moves along when the date has changed since.
+    var loadedDay by remember { mutableStateOf(today) }
+
     LaunchedEffect(refresh) {
+        val day = LocalDate.now()
+        if (day != loadedDay) {
+            if (anchor == loadedDay) anchor = day
+            loadedDay = day
+        }
         val address = prefs.getString("iobroker_server", null).orEmpty()
         io.exchange(address, devices, pendingPrice) { result, error ->
             if (result != null) {
+                // An automatic reload must not overwrite a price that is just being typed.
+                val untouched = priceText == formatNumber(price, 3)
                 price = result.priceEurPerKwh
                 EnergyIoBroker.cachePrice(context, price)
-                if (pendingPrice == null) priceText = formatNumber(price, 3)
+                if (pendingPrice == null && untouched) priceText = formatNumber(price, 3)
                 pendingPrice = null
                 units = result.units
                 status = if (result.units.isEmpty()) "Noch keine Energiedaten. Das Energieskript wird in den Einstellungen unter „Energieaufzeichnung“ eingerichtet; danach dauert es bis zu 5 Minuten." else ""
