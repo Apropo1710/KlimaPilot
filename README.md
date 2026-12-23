@@ -134,7 +134,7 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
   "outdoorHourly": { "2026-11-21T10": 3.4, "2026-11-21T11": 3.9 },
   "outdoorDaily": { "2026-11-20": 1.8, "2026-11-21": 3.1 },
   "outdoorHourlyN": { "2026-11-21T11": 9 },
-  "outdoorDailyN": { "2026-11-21": 130 },
+  "outdoorHourlySum": { "2026-11-21T11": 35.1 },
   "indoorHourly": { "2026-11-21T10": 20.4, "2026-11-21T11": 20.9 },
   "indoorDaily": { "2026-11-21": 20.3 },
   "lastPollAt": "2026-11-21T10:45:00.000Z",
@@ -147,9 +147,9 @@ Die App schreibt alle gekoppelten Anlagen. Das Skript liest daraus, welche Anlag
 - Der Zähler der Anlage meldet nur 0,25-kWh-Schritte. Jeder Schritt wird anteilig auf die Stunden verteilt, in denen die Anlage seit dem letzten Schritt lief. `daily` ist genau, einzelne Stunden sind angenähert.
 - `runMinutes`: Betriebsminuten der Anlage, gezählt in 5-Minuten-Schritten, solange sie eingeschaltet ist.
 - `runDays`: Betriebstage, also Kalendertage, an denen die Anlage mindestens einmal lief. Grundlage der Filter-Erinnerung. `lastRunDay` (`JJJJ-MM-TT`) ist ein interner Zwischenstand dazu.
-- `outdoorHourly` (31 Tage) und `outdoorDaily` (unbegrenzt): mittlere Außentemperatur in °C, gemessen vom Außenfühler der Anlage. Die Werte gibt es auch, wenn die Anlage aus ist.
+- `outdoorHourly` (31 Tage) und `outdoorDaily` (unbegrenzt): mittlere Außentemperatur in °C, gemessen vom Außenfühler der Anlage. Die Werte gibt es auch, wenn die Anlage aus ist. `outdoorDaily` und `indoorDaily` sind seit 0.5.134 das Mittel der Stundenwerte des Tages; vorher waren sie durch einen Rundungsfehler ungenau (berichtigt, soweit die Stundenwerte noch da waren).
 - `indoorHourly` (31 Tage) und `indoorDaily` (unbegrenzt), seit 0.5.80: mittlere Raumtemperatur in °C, wie die App sie anzeigt (Fühler minus gelernte Abweichung aus `roomTemp.model`). Ohne gelernte Abweichung wird nichts aufgezeichnet. Die App zeigt sie in der Energieansicht unter „Temperatur“ als Linien zusammen mit der Außentemperatur.
-- `lastRunKwh`, `pendingSlots`, `outdoorHourlyN`, `outdoorDailyN`, `indoorHourlyN` und `indoorDailyN` sind interne Zwischenstände des Skripts. `lastError` fehlt, wenn die letzte Ablesung geklappt hat.
+- `lastRunKwh`, `pendingSlots`, `outdoorHourlyN`, `outdoorHourlySum`, `indoorHourlyN` und `indoorHourlySum` sind interne Zwischenstände des Skripts. `lastError` fehlt, wenn die letzte Ablesung geklappt hat.
 
 ### `schedules.config` – Zeitpläne (lesen und schreiben)
 

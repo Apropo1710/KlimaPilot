@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.134 – 23.12.2026
+- Energieansicht: Die mittleren Temperaturen in Woche, Monat, Jahr und Gesamt stimmen jetzt. Bisher blieb der Tageswert ungefähr auf dem Stand vom frühen Morgen stehen. Die letzten rund 30 Tage werden automatisch berichtigt, ältere Tage lassen sich nicht mehr nachrechnen. Verbrauch und Kosten waren nie betroffen.
+- Die Energieansicht lädt jetzt von selbst neu: alle 5 Minuten und sobald du die App wieder öffnest. Bisher zeigte sie den alten Stand, bis man sie schloss und neu öffnete.
+
 ## 0.5.133 – 21.12.2026
 - Die Benachrichtigung „Filter reinigen“ nennt jetzt den richtigen Weg: nach dem Reinigen in den Einstellungen unter „Filter-Erinnerung“ auf „Gereinigt“ setzen (der Knopf „Erledigt“ auf der Anlagenseite ist seit 0.5.132 weg).
 

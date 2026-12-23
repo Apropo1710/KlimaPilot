@@ -515,17 +515,41 @@ async function pollEnergy(unit) {
     await setStateAsync(id, JSON.stringify(data), true);
 }
 
-/** Mittelwert je Stunde (`<name>Hourly`) und Tag (`<name>Daily`), fortlaufend gemittelt über die Abfragen. */
+const round1 = value => Math.round(value * 10) / 10;
+
+/**
+ * Mittelwert je Stunde (`<name>Hourly`) und Tag (`<name>Daily`). Die Stunde wird aus Summe und Anzahl der
+ * Abfragen gerechnet, nicht aus dem gerundeten Mittel: Bis 0.5.133 ging dabei jede kleine Änderung beim
+ * Runden verloren, das Tagesmittel blieb auf dem Stand vom frühen Morgen stehen.
+ */
 function averageInto(data, name, value, now) {
-    for (const [map, count, key] of [[`${name}Hourly`, `${name}HourlyN`, hourKey(now)], [`${name}Daily`, `${name}DailyN`, dayKey(now)]]) {
-        data[map] = data[map] || {};
-        data[count] = data[count] || {};
-        const n = data[count][key] || 0;
-        data[map][key] = Math.round(((data[map][key] || 0) * n + value) / (n + 1) * 10) / 10;
-        data[count][key] = n + 1;
-        // Zähler werden nur für die laufende Stunde bzw. den laufenden Tag gebraucht.
-        for (const k of Object.keys(data[count])) if (k !== key) delete data[count][k];
+    const hourly = data[`${name}Hourly`] = data[`${name}Hourly`] || {};
+    const counts = data[`${name}HourlyN`] || {}, sums = data[`${name}HourlySum`] || {};
+    const key = hourKey(now);
+    const n = counts[key] || 0;
+    // Ohne gespeicherte Summe (Stunde noch vom alten Skript begonnen) zählt das bisherige Mittel.
+    const sum = (typeof sums[key] === 'number' ? sums[key] : (hourly[key] || 0) * n) + value;
+    hourly[key] = round1(sum / (n + 1));
+    // Summe und Anzahl werden nur für die laufende Stunde gebraucht.
+    data[`${name}HourlyN`] = { [key]: n + 1 };
+    data[`${name}HourlySum`] = { [key]: Math.round(sum * 1000) / 1000 };
+    delete data[`${name}DailyN`];
+    dailyFromHourly(data, name, now);
+}
+
+/**
+ * Tagesmittel = Mittel der Stundenwerte, für jeden Tag, dessen Stundenwerte noch vollständig da sind. Das
+ * berichtigt auch die falschen Tageswerte bis 0.5.133; ältere Tage bleiben unverändert.
+ */
+function dailyFromHourly(data, name, now) {
+    const partial = dayKey(new Date(now.getTime() - HOURLY_DAYS * 24 * 3600 * 1000)); // wird gerade stundenweise gelöscht
+    const days = {};
+    for (const [hour, value] of Object.entries(data[`${name}Hourly`])) {
+        const day = hour.slice(0, 10);
+        if (day > partial && typeof value === 'number') (days[day] = days[day] || []).push(value);
     }
+    const daily = data[`${name}Daily`] = data[`${name}Daily`] || {};
+    for (const [day, values] of Object.entries(days)) daily[day] = round1(values.reduce((a, b) => a + b, 0) / values.length);
 }
 
 /** Verteilt einen Zählerschritt anteilig auf die Stunden, in denen die Anlage lief. */
