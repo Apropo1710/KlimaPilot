@@ -55,8 +55,9 @@ const POLL_MINUTES = 5;
 const HOURLY_DAYS = 31;          // Stundenwerte werden 31 Tage aufbewahrt, Tageswerte unbegrenzt.
 const SPREAD_MAX_SLOTS = 12 * 60 / 5; // Ein Zählerschritt wird auf höchstens 12 h Laufzeit verteilt.
 const ONCE_GRACE_MS = 6 * 3600 * 1000; // Einmalige Timer werden bis 6 h nach ihrem Termin nachgeholt.
-const RETRY_WINDOW_MS = 10 * 60 * 1000; // Fehlgeschlagene Termine werden bis 10 min lang jede Minute wiederholt
-                                        // (die Module starten stündlich kurz neu).
+const RETRY_FAST_MS = 10 * 60 * 1000;   // Fehlgeschlagene Termine: erst 10 min lang jede Minute (die Module starten stündlich kurz neu),
+const RETRY_SLOW_MS = 5 * 60 * 1000;    // danach alle 5 min (seit 0.5.136; nach so einem Neustart fehlt ein Modul manchmal rund 1 h),
+const RETRY_WINDOW_MS = 90 * 60 * 1000; // wöchentliche insgesamt 90 min lang.
 const PORT = 51443;
 const TIMEOUT_MS = 10000;
 const OPERATOR_ID = '98c7ec9c-1dac-4e5f-8d16-a145f58a38db';
@@ -585,6 +586,7 @@ async function pollAllEnergy() {
 
 let eventsQueue = Promise.resolve();
 const lastSeen = {};  // airconId → { stat, at } der letzten Abfrage
+const foreignChange = {}; // airconId → letzte Änderung von Hand { from, at (zwischen diesen Abfragen), power }
 const ownWrite = {};  // airconId → Zeitpunkt, zu dem das Skript zuletzt geschaltet hat
 
 /** Hängt einen Eintrag an; Schreibvorgänge laufen nacheinander, damit keiner verloren geht. */
@@ -629,6 +631,7 @@ function eventObserve(unit, stat, now) {
     const diff = statDiff(prev.stat, stat);
     if (!diff) return;
     const byScript = ownWrite[id] && ownWrite[id] > prev.at;
+    if (!byScript) foreignChange[id] = { from: prev.at, at: now.getTime(), power: prev.stat.power !== stat.power };
     eventLog(unit.name || id, byScript
         ? `geändert seit ${new Date(prev.at).toTimeString().slice(0, 5)} (das Skript hat dazwischen geschaltet): ${diff}`
         : `geändert seit ${new Date(prev.at).toTimeString().slice(0, 5)} – nicht vom Skript (Handy, Fernbedienung oder anderes Gerät): ${diff}`);
@@ -1620,11 +1623,29 @@ function applyAction(current, item) {
     return next;
 }
 
-async function execute(unit, item) {
+/**
+ * Ob seit dem Termin von Hand geschaltet wurde; dann gilt das und der verspätete Termin entfällt.
+ * Ausschalten entfällt nur, wenn jemand ein- oder ausgeschaltet hat, nicht wegen anderer Werte.
+ * Eine kurz nach dem Termin bemerkte Änderung kann noch von davor sein und zählt nicht.
+ */
+function changedByHandSince(unit, item, dueAt) {
+    const c = foreignChange[unit.airconId];
+    if (!c || (item.action === 'off' && !c.power)) return false;
+    return c.from >= dueAt || c.at > dueAt + 6 * 60000;
+}
+
+/** `lateSince`: Zeit des Termins, wenn er verspätet nachgeholt wird. */
+async function execute(unit, item, lateSince) {
     return serial(unit, async () => {
         for (let attempt = 0; attempt < 3; attempt++) {
             const contents = await readStat(unit);
             const current = decodeStat(contents.airconStat);
+            if (lateSince && attempt === 0) {
+                eventObserve(unit, current, new Date());
+                if (changedByHandSince(unit, item, lateSince)) {
+                    throw Object.assign(new Error('inzwischen von Hand geschaltet'), { skipped: true });
+                }
+            }
             const next = applyAction(current, item);
             try {
                 await request(unit, 'setAirconStat', { airconId: unit.airconId, airconStat: encodeStat(next, next.airFlow === current.airFlow) });
@@ -1702,26 +1723,61 @@ function inSeason(item, season) {
 }
 
 /**
- * Liefert den Schlüssel des fälligen Termins oder null. Ein wöchentlicher Termin ist ab seiner
- * Uhrzeit bis RETRY_WINDOW_MS danach fällig, ein einmaliger bis ONCE_GRACE_MS danach.
+ * Liefert den fälligen Termin { key, at } oder null. Ein wöchentlicher Termin ist ab seiner
+ * Uhrzeit bis RETRY_WINDOW_MS danach fällig (auch über Mitternacht), ein einmaliger bis ONCE_GRACE_MS danach.
  */
-function dueKey(item, now) {
+function dueRun(item, now) {
     if (!item.enabled) return null;
     if (item.kind === 'weekly') {
         const m = /^(\d{2}):(\d{2})$/.exec(item.time || '');
-        if (!m || !(item.days || []).includes(isoDay(now))) return null;
-        if (!activeInWeek(item, now)) return null;
-        const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(m[1]), Number(m[2]));
-        const diff = now.getTime() - at.getTime();
-        if (diff >= 0 && diff <= RETRY_WINDOW_MS) return `${dayKey(now)}T${item.time}`;
+        if (!m) return null;
+        for (const back of [0, 1]) {
+            const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, Number(m[1]), Number(m[2]));
+            if (!(item.days || []).includes(isoDay(at)) || !activeInWeek(item, at)) continue;
+            const diff = now.getTime() - at.getTime();
+            if (diff >= 0 && diff <= RETRY_WINDOW_MS) return { key: `${dayKey(at)}T${item.time}`, at: at.getTime() };
+        }
         return null;
     }
     if (item.kind === 'once' && typeof item.at === 'number') {
         const diff = now.getTime() - item.at;
-        if (diff >= 0 && diff <= ONCE_GRACE_MS) return `once:${item.at}`;
+        if (diff >= 0 && diff <= ONCE_GRACE_MS) return { key: `once:${item.at}`, at: item.at };
     }
     return null;
 }
+
+/** Ob inzwischen ein späterer Termin derselben Anlage fällig ist: dann gilt nur noch der. */
+function supersededBy(item, due, items, now, season) {
+    return items.some(other => {
+        if (other.id === item.id || other.airconId !== item.airconId || !inSeason(other, season)) return false;
+        const later = dueRun(other, now);
+        return !!later && later.at > due.at;
+    });
+}
+
+/**
+ * Sofortmeldung über den Telegram-Adapter an alle dort angemeldeten Nutzer (seit 0.5.136).
+ * Nimmt die erste laufende Instanz; ohne Telegram-Adapter geschieht nichts. Liefert, ob gesendet wurde.
+ */
+async function telegram(text, silent) {
+    try {
+        for (let i = 0; i < 5; i++) {
+            const id = `system.adapter.telegram.${i}.alive`;
+            if (!existsObject(id)) continue;
+            const alive = await getStateAsync(id);
+            if (!alive || alive.val !== true) continue;
+            sendTo(`telegram.${i}`, 'send', { text, disable_notification: silent === true });
+            return true;
+        }
+    } catch (e) { log(`KlimaPilot Telegram: ${e.message}`, 'warn'); }
+    return false;
+}
+
+const scheduleText = item => {
+    const what = item.quick ? 'Schnell-Timer „Aus in …“' : `Zeitplan ${item.kind === 'once' ? 'einmalig' : item.time}`;
+    const action = item.action === 'off' ? 'ausschalten' : `einschalten${item.profileName ? ` mit Profil „${item.profileName}“` : ''}`;
+    return `${what}: ${action}`;
+};
 
 let scheduleRunning = false;
 async function runSchedules() {
@@ -1740,26 +1796,59 @@ async function runSchedules() {
         for (const item of config.items || []) {
             // Zeitpläne anderer Jahreszeiten laufen nicht (und werden in der App ausgeblendet).
             if (!inSeason(item, season)) continue;
-            const key = dueKey(item, now);
+            const due = dueRun(item, now);
             const previous = status[item.id];
-            if (!key || (previous && previous.key === key && previous.done)) continue;
             const unit = all.find(u => u.airconId === item.airconId);
-            const entry = { key, at: now.toISOString(), done: false, attempts: (previous && previous.key === key ? previous.attempts || 0 : 0) + 1 };
-            if (!unit) {
+            const name = unit ? unit.name || unit.airconId : 'Klimaanlage';
+            const text = scheduleText(item);
+            if (!due) {
+                // Zeit abgelaufen: nur melden, wenn vorher schon „klappt noch nicht“ gemeldet wurde.
+                if (item.enabled && previous && !previous.done && previous.notified && !previous.gaveUp) {
+                    previous.gaveUp = true;
+                    changed = true;
+                    eventLog(name, `${text} – aufgegeben nach ${previous.attempts} Versuchen`);
+                    if (now.getTime() - Date.parse(previous.at) < 30 * 60000) {
+                        await telegram(`❌ ${name}\n${text}\nEndgültig nicht ausgeführt, die Anlage war die ganze Zeit nicht erreichbar oder hat abgelehnt. Bitte von Hand schalten.`);
+                    }
+                }
+                continue;
+            }
+            const again = previous && previous.key === due.key ? previous : null;
+            if (again && again.done) continue;
+            const late = now.getTime() - due.at >= RETRY_FAST_MS;
+            // 20 s Luft, damit der Abstand nicht durch Sekundenbruchteile auf 6 min wächst.
+            if (again && Date.parse(again.at) - due.at >= RETRY_FAST_MS && now.getTime() - Date.parse(again.at) < RETRY_SLOW_MS - 20000) continue;
+            const entry = { key: due.key, at: now.toISOString(), done: false, attempts: (again ? again.attempts || 0 : 0) + 1 };
+            if (again && again.notified) entry.notified = true;
+            if (again && supersededBy(item, due, config.items, now, season)) {
+                entry.attempts--;
+                entry.done = true;
+                entry.result = 'übersprungen: späterer Zeitplan gilt';
+                eventLog(name, `${text} – übersprungen, ein späterer Zeitplan ist jetzt dran`);
+            } else if (!unit) {
                 entry.result = 'Anlage ist ioBroker nicht bekannt';
             } else {
-                const what = item.quick ? 'Schnell-Timer „Aus in …“' : `Zeitplan ${item.kind === 'once' ? 'einmalig' : item.time}`;
-                const action = item.action === 'off' ? 'ausschalten' : `einschalten${item.profileName ? ` mit Profil „${item.profileName}“` : ''}`;
                 try {
-                    await execute(unit, item);
+                    await execute(unit, item, again && late ? due.at : null);
                     entry.result = 'ok';
                     entry.done = true;
-                    eventLog(unit.name || unit.airconId, `${what}: ${action} – ausgeführt`);
+                    eventLog(name, `${text} – ausgeführt${late ? ` (verspätet, Versuch ${entry.attempts})` : ''}`);
+                    if (entry.notified) await telegram(`✅ ${name}\n${text}\nJetzt doch ausgeführt.`, true);
                 } catch (e) {
                     entry.result = e.message;
-                    eventLog(unit.name || unit.airconId, `${what}: ${action} – fehlgeschlagen (Versuch ${entry.attempts}): ${e.message}`);
-                    log(`KlimaPilot Zeitplan ${item.id} (Versuch ${entry.attempts}): ${e.message}`, 'warn');
+                    if (e.skipped) {
+                        entry.done = true;
+                        entry.result = `übersprungen: ${e.message}`;
+                        eventLog(name, `${text} – übersprungen, ${e.message}`);
+                    } else {
+                        eventLog(name, `${text} – fehlgeschlagen (Versuch ${entry.attempts}): ${e.message}`);
+                        log(`KlimaPilot Zeitplan ${item.id} (Versuch ${entry.attempts}): ${e.message}`, 'warn');
+                    }
                 }
+            }
+            if (!entry.done && late && !entry.notified) {
+                const end = new Date(due.at + (item.kind === 'once' ? ONCE_GRACE_MS : RETRY_WINDOW_MS));
+                if (await telegram(`⚠️ ${name}\n${text}\nHat bisher nicht geklappt (${entry.result}). Ich versuche es bis ${pad(end.getHours())}:${pad(end.getMinutes())} Uhr weiter, alle 5 Minuten.`)) entry.notified = true;
             }
             status[item.id] = entry;
             changed = true;

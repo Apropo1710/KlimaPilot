@@ -253,7 +253,7 @@ internal data class HintFinding(val kind: HintKind, val key: String, val title: 
 internal object HintRules {
     private const val OFFLINE_AFTER_MS = 60 * 60_000L
     private const val SENSOR_SILENT_MS = 3 * 3600_000L
-    /** Weekly schedules are retried for 10 minutes; only then a failure is final. */
+    /** The script retries every minute, later every 5 minutes; no attempt for this long means it gave up. */
     private const val RETRY_WINDOW_MS = 11 * 60_000L
 
     fun findings(s: HintSnapshot, now: Long): List<HintFinding> {

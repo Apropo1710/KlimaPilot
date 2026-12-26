@@ -2,6 +2,10 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.136 – 26.12.2026
+- Zeitpläne geben nicht mehr nach 10 Minuten auf: Ist die Anlage nicht erreichbar, versucht ioBroker es danach alle 5 Minuten weiter, insgesamt 90 Minuten. Ist inzwischen ein späterer Zeitplan dran oder hast du von Hand geschaltet, entfällt der verspätete.
+- Sofortmeldung per Telegram: Klappt ein Zeitplan nach 10 Minuten noch nicht, schickt ioBroker eine Nachricht über den Telegram-Adapter. Eine zweite kommt, wenn es doch noch geklappt hat (lautlos) oder endgültig nicht.
+
 ## 0.5.135 – 26.12.2026
 - Schalten zuverlässiger: Bricht die Verbindung zur Klimaanlage bei einem Befehl ab, versucht die App es von selbst bis zu dreimal, bevor sie aufgibt.
 - Während des Schaltens erscheint unten ein kleiner Hinweis „Wird übertragen …“ (ab dem zweiten Anlauf mit „Versuch 2 von 3“), und der Knopf zeigt „Wird eingeschaltet …“ bzw. „Wird ausgeschaltet …“.

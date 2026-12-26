@@ -235,7 +235,7 @@ internal object ScheduleProfileRuns {
         val latest = data.items.asSequence()
             .filter { it.airconId == airconId && it.action != "off" && it.profileId != null }
             .mapNotNull { item ->
-                val run = data.status[item.id]?.takeIf { it.done } ?: return@mapNotNull null
+                val run = data.status[item.id]?.takeIf { it.done && it.result == "ok" } ?: return@mapNotNull null
                 val at = run.at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return@mapNotNull null
                 Run(item.profileId!!, at)
             }
@@ -753,7 +753,7 @@ internal fun ScheduleSection(device: UserDevice?, currentState: AirconState?) {
                             Text(ScheduleMath.scheduleLabel(item, now), color = if (item.enabled) SText else SMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(ScheduleMath.actionLabel(item), color = SMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (failed) Text("Letzter Versuch${ScheduleMath.attemptTime(run!!.at)} fehlgeschlagen: ${run.result}", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, maxLines = 2)
-                            else if (item.kind == "once" && run?.done == true) Text("Erledigt", color = SMuted, fontSize = 11.sp)
+                            else if (item.kind == "once" && run?.done == true) Text(if (run.result?.startsWith("übersprungen") == true) "Übersprungen" else "Erledigt", color = SMuted, fontSize = 11.sp)
                         }
                         Switch(
                             checked = item.enabled, enabled = !busy,
