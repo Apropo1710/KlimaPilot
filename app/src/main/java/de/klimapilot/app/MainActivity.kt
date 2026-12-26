@@ -253,6 +253,10 @@ private fun KlimaPilotApp(appVersion: String) {
     var airconConnected by remember(selectedDevice?.id) { mutableStateOf(false) }
     var controlBusy by remember(selectedDevice?.id) { mutableStateOf(false) }
     var controlStatus by remember(selectedDevice?.id) { mutableStateOf("") }
+    // Feedback on the running and the last failed command (CommandFeedback.kt).
+    var commandAttempt by remember(selectedDevice?.id) { mutableIntStateOf(1) }
+    var switchingTo by remember(selectedDevice?.id) { mutableStateOf<Boolean?>(null) }
+    val commandFailures = remember { mutableStateMapOf<String, CommandFailure>() }
     // Bumped by every command: a poll that started before a command must not show older values.
     var commandSeq by remember(selectedDevice?.id) { mutableIntStateOf(0) }
     val controlScope = rememberCoroutineScope()
@@ -275,6 +279,7 @@ private fun KlimaPilotApp(appVersion: String) {
                             EventJournal.log("Anlage", device.name, "geändert, nicht von diesem Handy: $it")
                         }
                         currentAirconState = state; controlStatus = ""
+                        if (commandFailures[device.id]?.settledBy(state) == true) commandFailures.remove(device.id)
                     }
                     airconConnected = true
                     AppDiagnostics.reach(device.name, true)
@@ -312,29 +317,45 @@ private fun KlimaPilotApp(appVersion: String) {
             return
         }
         val before = currentAirconState
+        val powerTarget = CommandFailure.powerTarget(before, change)
         controlScope.launch {
             controlBusy = true
             commandSeq++
-            controlStatus = "Befehl wird übertragen …"
+            commandAttempt = 1
+            switchingTo = powerTarget
+            commandFailures.remove(device.id)
+            controlStatus = ""
+            var attempts = 1
+            var previousError = ""
             try {
-                val updated = withContext(Dispatchers.IO) { controller.apply(device, change) }
-                EventJournal.log("Befehl", device.name, "$source: ${EventJournal.diff(before, updated).ifBlank { "keine Änderung" }} – übernommen")
+                val updated = withContext(Dispatchers.IO) {
+                    controller.apply(device, onRetry = { attempt, error ->
+                        attempts = attempt
+                        commandAttempt = attempt
+                        previousError = error.message ?: error.javaClass.simpleName
+                    }, change = change)
+                }
+                val retried = if (attempts > 1) " im $attempts. Versuch (davor: $previousError)" else ""
+                EventJournal.log("Befehl", device.name, "$source: ${EventJournal.diff(before, updated).ifBlank { "keine Änderung" }} – übernommen$retried")
                 currentAirconState = updated
                 airconConnected = true
-                controlStatus = "Einstellung übernommen."
-                onComplete?.invoke(true, controlStatus)
+                onComplete?.invoke(true, null)
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 val message = error.message ?: "Steuerbefehl fehlgeschlagen."
                 val lockedS = (error as? de.klimapilot.app.wfrac.WfRacException)?.retryAfterS
                 val lock = lockedS?.let { " Sperre noch $it s." }.orEmpty()
                 val wanted = before?.let { runCatching { EventJournal.diff(it, change(it)) }.getOrNull() }.orEmpty().ifBlank { "?" }
-                EventJournal.log("Befehl", device.name, "$source: $wanted – fehlgeschlagen: $message$lock")
+                EventJournal.log("Befehl", device.name, "$source: $wanted – fehlgeschlagen${if (attempts > 1) " nach $attempts Versuchen" else ""}: $message$lock")
                 AppDiagnostics.log(device.name, "Befehl fehlgeschlagen", "$message Auslöser: $source.$lock")
-                controlStatus = message
-                onComplete?.invoke(false, message)
+                commandFailures[device.id] = CommandFailure(
+                    CommandFailure.title(powerTarget), CommandFailure.reason(error), source, change, onComplete
+                )
+                // The hint says what went wrong; no second message in the profile section.
+                onComplete?.invoke(false, "")
             } finally {
                 commandSeq++
+                switchingTo = null
                 controlBusy = false
             }
         }
@@ -818,6 +839,16 @@ private fun KlimaPilotApp(appVersion: String) {
             airconState = currentAirconState,
             controlBusy = controlBusy,
             controlStatus = controlStatus,
+            switchingTo = switchingTo,
+            commandAttempt = commandAttempt,
+            commandFailure = selectedDevice?.let { commandFailures[it.id] },
+            onRetryCommand = {
+                selectedDevice?.let { commandFailures[it.id] }?.let { failed ->
+                    CommandSource.set(failed.source)
+                    applyDeviceChange(failed.onComplete, failed.change)
+                }
+            },
+            onDismissFailure = { selectedDevice?.let { commandFailures.remove(it.id) } },
             onPower = { enabled -> applyDeviceChange { it.copy(power = enabled) } },
             onTargetTemp = { value -> applyDeviceChange { it.copy(presetTemp = value.toDouble()) } },
             onMode = { selected ->
@@ -1080,6 +1111,11 @@ private fun MainScreen(
     airconState: AirconState?,
     controlBusy: Boolean,
     controlStatus: String,
+    switchingTo: Boolean?,
+    commandAttempt: Int,
+    commandFailure: CommandFailure?,
+    onRetryCommand: () -> Unit,
+    onDismissFailure: () -> Unit,
     onPower: (Boolean) -> Unit,
     onTargetTemp: (Float) -> Unit,
     onMode: (String) -> Unit,
@@ -1096,9 +1132,8 @@ private fun MainScreen(
     filterDueDeviceIds: Set<String> = emptySet(),
     roomTemp: RoomTempUi? = null
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-    ) {
+    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1288,6 +1323,7 @@ private fun MainScreen(
                     state = state,
                     connected = airconConnected,
                     busy = controlBusy,
+                    switchingTo = switchingTo,
                     onPower = onPower,
                     onTargetTemp = onTargetTemp
                 )
@@ -1399,6 +1435,12 @@ private fun MainScreen(
             Spacer(Modifier.height(12.dp))
         }
     }
+    CommandHint(
+        busy = controlBusy, attempt = commandAttempt, failure = commandFailure,
+        onRetry = onRetryCommand, onDismiss = onDismissFailure,
+        modifier = Modifier.align(Alignment.BottomCenter)
+    )
+    }
 }
 
 @Composable
@@ -1410,6 +1452,7 @@ private fun TemperatureCard(
     state: AirconState?,
     connected: Boolean,
     busy: Boolean,
+    switchingTo: Boolean?,
     onPower: (Boolean) -> Unit,
     onTargetTemp: (Float) -> Unit
 ) {
@@ -1537,7 +1580,12 @@ private fun TemperatureCard(
             ) {
                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (state?.power == true) "Ausschalten" else "Einschalten", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(when {
+                    switchingTo == true -> "Wird eingeschaltet …"
+                    switchingTo == false -> "Wird ausgeschaltet …"
+                    state?.power == true -> "Ausschalten"
+                    else -> "Einschalten"
+                }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

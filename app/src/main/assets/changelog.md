@@ -2,6 +2,11 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.135 – 26.12.2026
+- Schalten zuverlässiger: Bricht die Verbindung zur Klimaanlage bei einem Befehl ab, versucht die App es von selbst bis zu dreimal, bevor sie aufgibt.
+- Während des Schaltens erscheint unten ein kleiner Hinweis „Wird übertragen …“ (ab dem zweiten Anlauf mit „Versuch 2 von 3“), und der Knopf zeigt „Wird eingeschaltet …“ bzw. „Wird ausgeschaltet …“.
+- Klappt es trotzdem nicht, steht dort „Einschalten hat nicht geklappt“ mit dem Grund und „Erneut“ zum Wiederholen. Der Hinweis verschwindet von selbst, wenn die Anlage den gewünschten Stand doch hat, spätestens nach etwa 10 Minuten – oder mit ✕.
+
 ## 0.5.134 – 23.12.2026
 - Energieansicht: Die mittleren Temperaturen in Woche, Monat, Jahr und Gesamt stimmen jetzt. Bisher blieb der Tageswert ungefähr auf dem Stand vom frühen Morgen stehen. Die letzten rund 30 Tage werden automatisch berichtigt, ältere Tage lassen sich nicht mehr nachrechnen. Verbrauch und Kosten waren nie betroffen.
 - Die Energieansicht lädt jetzt von selbst neu: alle 5 Minuten und sobald du die App wieder öffnest. Bisher zeigte sie den alten Stand, bis man sie schloss und neu öffnete.
