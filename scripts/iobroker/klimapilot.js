@@ -841,6 +841,7 @@ function roomObserve(unit, stat, now) {
     }
     tr.stat = { power: stat.power, mode: stat.mode, airFlow: stat.airFlow, presetTemp: stat.presetTemp, outdoorTemp: stat.outdoorTemp };
     tr.at = t;
+    roomLearned(unit.airconId, t); // vor dem Lernen aus dieser Abfrage, damit die Treffsicherheit ehrlich bleibt
     if (changed) roomSaveTrack();
 }
 
@@ -1099,15 +1100,35 @@ function roomOffset(fit, f) {
 }
 
 /** Angezeigte Raumtemperatur (Fühler minus gelernte Abweichung) oder null, wenn noch nichts gelernt ist. */
+/**
+ * Gelernte Raumtemperatur (Fühler minus Abweichung), geglättet mit ROOM_SMOOTH_MS (seit 0.5.137): Der Fühler
+ * springt mit dem Verdichter um 1 °C und mehr, der Raum nicht. Je Abfrage einmal gerechnet, Fühler und
+ * Abweichung immer aus demselben Moment. Beim Abtauen bleibt der letzte Wert stehen. null ohne aktuelle Daten.
+ */
+const ROOM_SMOOTH_MS = 45 * 60000;
+const ROOM_SMOOTH_RESET_MS = 90 * 60000; // nach längerer Lücke neu beginnen
+function roomLearned(id, t) {
+    const tr = roomTrack[id];
+    const fit = roomFitFor(id, tr);
+    if (!tr || !tr.stat || typeof tr.raw !== 'number' || !fit || t - tr.at > 10 * 60000) return null;
+    if (tr.estAt !== tr.at && !(tr.thawing && typeof tr.est === 'number')) {
+        const offset = roomOffset(fit, roomFeatures(tr, tr.at));
+        if (offset === null) return null;
+        const now = tr.raw - offset;
+        const gap = tr.at - (tr.estAt || 0);
+        const keep = typeof tr.est === 'number' && gap < ROOM_SMOOTH_RESET_MS ? Math.exp(-gap / ROOM_SMOOTH_MS) : 0;
+        tr.est = keep * (tr.est || 0) + (1 - keep) * now;
+        tr.estAt = tr.at;
+    }
+    return typeof tr.est === 'number' ? tr.est : null;
+}
+
 function roomShownTemp(id, t) {
     // Raumthermometer, solange es sich meldet – sonst Fühler minus gelernte Abweichung.
     const sensor = typeof roomSensorNow !== 'undefined' && roomSensorNow[id];
     if (sensor && t - sensor.at <= ROOM_SENSOR_FRESH_MS) return Math.round(sensor.temp * 10) / 10;
-    const tr = roomTrack[id];
-    const fit = roomFitFor(id, tr);
-    if (!tr || !tr.stat || typeof tr.raw !== 'number' || !fit || t - tr.at > 10 * 60000) return null;
-    const offset = roomOffset(fit, roomFeatures(tr, t));
-    return offset === null ? null : Math.round((tr.raw - offset) * 10) / 10;
+    const learned = roomLearned(id, t);
+    return learned === null ? null : Math.round(learned * 10) / 10;
 }
 
 let roomSamplesCache = null;
@@ -1253,12 +1274,12 @@ async function roomAccuracyCheck(airconId, tr, t, thermo, sensorAt) {
     if (roomAccuracyChecked[airconId] === sensorAt || t - sensorAt > ROOM_ACCURACY_FRESH_MS) return;
     const fit = roomFitFor(airconId, tr);
     if (!fit || fit.using === 'none') return;
-    const offset = roomOffset(fit, roomFeatures(tr, t));
-    if (offset === null) return;
+    const learned = roomLearned(airconId, t);
+    if (learned === null) return;
     roomAccuracyChecked[airconId] = sensorAt;
     const data = await roomAccuracyData();
     const list = (Array.isArray(data.units[airconId]) ? data.units[airconId] : []).filter(e => t - Date.parse(e.at) <= ROOM_ACCURACY_KEEP_MS);
-    list.push({ at: new Date(t).toISOString(), err: Math.round((tr.raw - offset - thermo) * 100) / 100, scenario: roomScenario(tr, t) });
+    list.push({ at: new Date(t).toISOString(), err: Math.round((learned - thermo) * 100) / 100, scenario: roomScenario(tr, t) });
     data.units[airconId] = list;
     await setStateAsync(ROOM_ACCURACY_ID, JSON.stringify(data), true);
 }
@@ -1275,6 +1296,8 @@ function roomAccuracySummary(list, t) {
         n: items.length,
         mae: Math.round(items.reduce((a, e) => a + Math.abs(e.err), 0) / items.length * 100) / 100,
         bias: Math.round(items.reduce((a, e) => a + e.err, 0) / items.length * 100) / 100,
+        max: Math.max(...items.map(e => Math.abs(e.err))),
+        over1: items.filter(e => Math.abs(e.err) >= 1).length,
     } : null;
     const within = ms => list.filter(e => t - Date.parse(e.at) <= ms);
     const days = {};
@@ -1437,6 +1460,7 @@ async function roomPublish() {
                 using: fit.using,
                 samples: fit.n,
                 offset: fresh ? roomOffset(fit, roomFeatures(tr, t)) : null,
+                learned: (() => { const v = roomLearned(id, t); return v === null ? null : Math.round(v * 10) / 10; })(),
                 scenario: fresh ? roomScenario(tr, t) : '',
                 scenarios: roomScenarioList(tr),
                 coverage,

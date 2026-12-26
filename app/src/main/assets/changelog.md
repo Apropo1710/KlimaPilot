@@ -2,6 +2,12 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.137 – 26.12.2026
+- Raumtemperatur: Der gelernte Wert auf der Hauptseite stimmt jetzt besser. Bisher zog die App vom aktuellen Fühler eine bis zu 5 Minuten alte Abweichung ab – sprang der Fühler dazwischen, lag die Anzeige leicht über 1 °C daneben. Jetzt rechnet ioBroker den Wert fertig aus und glättet ihn, denn der Fühler springt mit dem Verdichter, der Raum nicht.
+- Treffsicherheit: zeigt zusätzlich die größte Abweichung der letzten 7 Tage und wie oft es 1 °C oder mehr war.
+- Passwortfelder haben ein Auge zum Anzeigen des Passworts.
+- Einstellungen → „Zeitpläne verwenden“: Die Jahreszeit steht über den Knöpfen, „Übergang“ wird bei großer Schrift nicht mehr abgeschnitten.
+
 ## 0.5.136 – 26.12.2026
 - Zeitpläne geben nicht mehr nach 10 Minuten auf: Ist die Anlage nicht erreichbar, versucht ioBroker es danach alle 5 Minuten weiter, insgesamt 90 Minuten. Ist inzwischen ein späterer Zeitplan dran oder hast du von Hand geschaltet, entfällt der verspätete.
 - Sofortmeldung per Telegram: Klappt ein Zeitplan nach 10 Minuten noch nicht, schickt ioBroker eine Nachricht über den Telegram-Adapter. Eine zweite kommt, wenn es doch noch geklappt hat (lautlos) oder endgültig nicht.

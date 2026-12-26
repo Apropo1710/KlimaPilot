@@ -32,6 +32,19 @@ class RoomTempModelTest {
     }
 
     @Test
+    fun learnedTemperatureComesFromTheScriptNotFromLiveSensorMinusOlderOffset() {
+        val now = 1_800_000_000_000L
+        val old = RoomTempModel.parse(JSONObject(json), now)
+        assertEquals(17.8, old.learnedTemp(21.2, now)!!, 1e-9)
+        val model = RoomTempModel.parse(JSONObject(json).put("learned", 18.9), now)
+        assertEquals(18.9, model.learnedTemp(21.2, now)!!, 1e-9)
+        assertNull(model.learnedTemp(21.2, now + RoomTempModel.STALE_MS + 1))
+        val stat = RoomAccuracy.parse(JSONObject("""{"d7":{"n":110,"mae":0.4,"bias":0.1,"max":1.8,"over1":4}}"""))!!.d7!!
+        assertEquals(1.8, stat.max!!, 1e-9)
+        assertEquals(4, stat.over1)
+    }
+
+    @Test
     fun nullOffsetAndTooFewReadingsGiveNoLearnedValue() {
         val now = 1_800_000_000_000L
         assertNull(RoomTempModel.parse(JSONObject("""{"using":"mean","samples":4,"offset":null}"""), now).currentOffset(now))
