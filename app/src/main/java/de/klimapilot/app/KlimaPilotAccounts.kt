@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -322,8 +324,6 @@ internal fun KlimaPilotAccountLoginScreen(
     onReload: () -> Unit, onSubmit: () -> Unit
 ) {
     val setup = registry?.accounts?.isEmpty() == true
-    var showPassword by remember { mutableStateOf(false) }
-    var showConfirmation by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
@@ -383,17 +383,15 @@ internal fun KlimaPilotAccountLoginScreen(
                 OutlinedTextField(displayName, onDisplayName, label = { Text("Anzeigename (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            PasswordField(
                 password, onPassword, label = { Text(if (setup) "Passwort (mind. 8 Zeichen)" else "Passwort") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation()
+                modifier = Modifier.fillMaxWidth()
             )
             if (setup) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                PasswordField(
                     passwordConfirmation, onPasswordConfirmation, label = { Text("Passwort wiederholen") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = if (showConfirmation) VisualTransformation.None else PasswordVisualTransformation()
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (passwordConfirmation.isNotEmpty() && password != passwordConfirmation) {
                     Text("Die Passwörter stimmen nicht überein.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -581,10 +579,8 @@ internal fun KlimaPilotAccountSettingsScreen(
         title = { Text("Eigenes Passwort ändern") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(ownPassword, { ownPassword = it }, label = { Text("Neues Passwort (mind. 8 Zeichen)") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(ownPasswordConfirmation, { ownPasswordConfirmation = it }, label = { Text("Passwort wiederholen") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                PasswordField(ownPassword, { ownPassword = it }, label = { Text("Neues Passwort (mind. 8 Zeichen)") })
+                PasswordField(ownPasswordConfirmation, { ownPasswordConfirmation = it }, label = { Text("Passwort wiederholen") })
             }
         },
         confirmButton = {
@@ -602,10 +598,8 @@ internal fun KlimaPilotAccountSettingsScreen(
             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(newUsername, { newUsername = it }, label = { Text("Benutzername") }, singleLine = true)
                 OutlinedTextField(newDisplayName, { newDisplayName = it }, label = { Text("Anzeigename") }, singleLine = true)
-                OutlinedTextField(newPassword, { newPassword = it }, label = { Text("Passwort (mind. 8 Zeichen)") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                OutlinedTextField(newPasswordConfirmation, { newPasswordConfirmation = it }, label = { Text("Passwort wiederholen") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                PasswordField(newPassword, { newPassword = it }, label = { Text("Passwort (mind. 8 Zeichen)") })
+                PasswordField(newPasswordConfirmation, { newPasswordConfirmation = it }, label = { Text("Passwort wiederholen") })
                 Text("Rolle")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = newRole == KlimaPilotAccount.USER, onClick = { newRole = KlimaPilotAccount.USER }, label = { Text("Benutzer") })
@@ -632,10 +626,8 @@ internal fun KlimaPilotAccountSettingsScreen(
             text = {
                 Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Neues Passwort für ${target.username}")
-                    OutlinedTextField(resetPassword, { resetPassword = it }, label = { Text("Neues Passwort") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                    OutlinedTextField(resetConfirmation, { resetConfirmation = it }, label = { Text("Passwort wiederholen") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    PasswordField(resetPassword, { resetPassword = it }, label = { Text("Neues Passwort") })
+                    PasswordField(resetConfirmation, { resetConfirmation = it }, label = { Text("Passwort wiederholen") })
                 }
             },
             confirmButton = {
@@ -656,4 +648,22 @@ internal fun KlimaPilotAccountSettingsScreen(
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Abbrechen") } }
         )
     }
+}
+
+/** Password input with an eye to show what was typed; hidden again whenever the field is opened anew. */
+@Composable
+private fun PasswordField(value: String, onValueChange: (String) -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onValueChange, label = label, singleLine = true, modifier = modifier,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = if (visible) "Passwort verbergen" else "Passwort anzeigen"
+                )
+            }
+        }
+    )
 }

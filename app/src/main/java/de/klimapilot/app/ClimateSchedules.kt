@@ -1237,9 +1237,10 @@ internal fun ScheduleSettingsContent() {
     // Household season: decides which schedules are shown and run, and which profiles are offered.
     var season by remember(PeerSyncSignals.dataRevision) { mutableStateOf(ProfileSeason.current(context)) }
     RowDivider()
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Jahreszeit", color = SText, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Segmented(ProfileSeason.HOUSEHOLD.map { ProfileSeason.label(it) }, ProfileSeason.HOUSEHOLD.indexOf(season), Modifier.width(230.dp), compact = true) { index ->
+    // Title above, buttons over the full width: with larger font settings "Übergang" was cut off beside it.
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Jahreszeit", color = SText, fontSize = 13.sp)
+        Segmented(ProfileSeason.HOUSEHOLD.map { ProfileSeason.label(it) }, ProfileSeason.HOUSEHOLD.indexOf(season), compact = true) { index ->
             val chosen = ProfileSeason.HOUSEHOLD[index]
             if (chosen == season) return@Segmented
             val at = System.currentTimeMillis()

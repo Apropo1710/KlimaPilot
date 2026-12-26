@@ -1503,12 +1503,12 @@ private fun TemperatureCard(
                 // entry of a thermometer reading for the learning in the ioBroker script.
                 var showRoomTemp by remember { mutableStateOf(false) }
                 val model = roomTemp?.models?.get(airconId)
-                val learned = model?.currentOffset()
+                val learned = model?.learnedTemp(state?.indoorTemp)
                 // The sensor sits high up in the indoor unit and reads too warm; the learned offset applies
                 // when current, otherwise the fixed correction of the device.
                 // Raumthermometer (Shelly) zeigt die echte Raumtemperatur, solange es sich meldet; sonst Fühler minus Korrektur.
                 val sensorNow = model?.currentSensor()
-                val shownIndoor = sensorNow?.temp ?: state?.indoorTemp?.let { raw -> raw - (learned ?: heatOffset) }
+                val shownIndoor = sensorNow?.temp ?: state?.indoorTemp?.let { raw -> learned ?: (raw - heatOffset) }
                 Column(
                     Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = state?.indoorTemp != null) { showRoomTemp = true }.padding(horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1520,9 +1520,8 @@ private fun TemperatureCard(
                         Text("💧 " + RoomSensorReading.fmtHumidity(h), color = Muted, fontSize = 10.sp)
                     }
                     // Vergleich (nur Admin, in den Einstellungen schaltbar): was ohne Shelly angezeigt würde.
-                    if (roomTemp?.compare == true && sensorNow != null && learned != null) state?.indoorTemp?.let { raw ->
-                        val fromLearning = raw - learned
-                        Text(String.format(Locale.GERMANY, "gelernt %.1f° (%+.1f)", fromLearning, fromLearning - sensorNow.temp), color = Muted, fontSize = 9.sp)
+                    if (roomTemp?.compare == true && sensorNow != null && learned != null) {
+                        Text(String.format(Locale.GERMANY, "gelernt %.1f° (%+.1f)", learned, learned - sensorNow.temp), color = Muted, fontSize = 9.sp)
                     }
                 }
                 if (showRoomTemp) RoomTempDialog(

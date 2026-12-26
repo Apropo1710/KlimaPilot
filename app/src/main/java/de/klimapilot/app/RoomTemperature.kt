@@ -45,7 +45,7 @@ internal data class RoomTempLastSample(val id: String, val atMillis: Long, val t
 internal data class RoomTempInputResult(val id: String, val ok: Boolean, val message: String)
 
 /** Treffsicherheit des Gelernten gegen frische Shelly-Werte (seit 0.5.116). mae = mittlerer Fehler, bias > 0 = zu warm. */
-internal data class RoomAccuracyStat(val n: Int, val mae: Double, val bias: Double)
+internal data class RoomAccuracyStat(val n: Int, val mae: Double, val bias: Double, val max: Double? = null, val over1: Int = 0)
 internal data class RoomAccuracyDay(val day: String, val stat: RoomAccuracyStat)
 /** Fehler einer Gruppe über 7 Tage (Lage oder Tageszeit, seit 0.5.126). */
 internal data class RoomAccuracyGroup(val name: String, val stat: RoomAccuracyStat)
@@ -57,7 +57,7 @@ internal data class RoomAccuracy(
     val dayparts: List<RoomAccuracyGroup> = emptyList(),
 ) {
     companion object {
-        private fun stat(o: JSONObject?) = o?.takeIf { it.has("n") }?.let { RoomAccuracyStat(it.optInt("n"), it.optDouble("mae", 0.0), it.optDouble("bias", 0.0)) }
+        private fun stat(o: JSONObject?) = o?.takeIf { it.has("n") }?.let { RoomAccuracyStat(it.optInt("n"), it.optDouble("mae", 0.0), it.optDouble("bias", 0.0), it.optDouble("max").takeIf { m -> !m.isNaN() }, it.optInt("over1", 0)) }
         private fun groups(list: org.json.JSONArray?) = (0 until (list?.length() ?: 0)).mapNotNull { i ->
             list?.optJSONObject(i)?.let { g -> stat(g)?.let { RoomAccuracyGroup(g.optString("name"), it) } }
         }
@@ -125,6 +125,8 @@ internal data class RoomTempModel(
     /** Alle eingetragenen bzw. Raumthermometer-Werte der Anlage, über Heizen und Kühlen. */
     val handSamplesTotal: Int = 0,
     val sensorSamplesTotal: Int = 0,
+    /** Gelernte Raumtemperatur, vom Skript fertig gerechnet und geglättet (seit 0.5.137). */
+    val learned: Double? = null,
 ) {
     private val seasonPrefix: String get() = when (season) { "heat" -> "Heizen: "; "cool" -> "Kühlen: "; else -> "" }
 
@@ -135,6 +137,13 @@ internal data class RoomTempModel(
     /** Learned offset if it is current (the script publishes every 1–5 minutes). */
     fun currentOffset(now: Long = System.currentTimeMillis()): Double? =
         offset?.takeIf { using != "none" && now - updatedAtMillis <= STALE_MS }
+
+    /**
+     * Learned room temperature. The script's own value, because sensor and offset belong to the same moment there;
+     * live sensor minus published offset mixes two moments and was off by 1 °C and more. Older script: as before.
+     */
+    fun learnedTemp(raw: Double?, now: Long = System.currentTimeMillis()): Double? =
+        currentOffset(now)?.let { offset -> learned ?: raw?.let { it - offset } }
 
     fun describe(): String = seasonPrefix + when (using) {
         "model" -> "gelernt aus $samples Messwerten" + (if (sensorSamples > 0) " ($handSamples eingetragen, $sensorSamples vom Raumthermometer)" else "") + " – trifft im Mittel ±${fmt(errorModel ?: 0.0)} °C" +
@@ -192,6 +201,7 @@ internal data class RoomTempModel(
                 season = o.optString("season", ""),
                 handSamplesTotal = o.optInt("handSamplesTotal", o.optInt("handSamples", o.optInt("samples", 0))),
                 sensorSamplesTotal = o.optInt("sensorSamplesTotal", o.optInt("sensorSamples", 0)),
+                learned = o.optDouble("learned").takeIf { !it.isNaN() && !o.isNull("learned") },
             )
         }
 
@@ -744,6 +754,9 @@ private fun RoomAccuracySection(accuracy: RoomAccuracy?) {
     Text("So weit hätte der gelernte Wert danebengelegen, verglichen mit frischen Werten des Raumthermometers:", color = DialogMuted, fontSize = 12.sp)
     accuracy.d1?.let { Text("Letzte 24 h: ${line(it)}", color = DialogText, fontSize = 13.sp) }
     Text("Letzte 7 Tage: ${line(accuracy.d7)}", color = DialogText, fontSize = 13.sp)
+    accuracy.d7.max?.let {
+        Text("Größte Abweichung ${fmt(it)} °C, 1 °C oder mehr: ${accuracy.d7.over1} von ${accuracy.d7.n}", color = DialogText, fontSize = 13.sp)
+    }
     if (accuracy.days.size > 1) accuracy.days.reversed().forEach { d ->
         val label = d.day.split("-").let { if (it.size == 3) "${it[2]}.${it[1]}." else d.day }
         Text("$label  ±${fmt(d.stat.mae)} °C (${d.stat.n})", color = DialogMuted, fontSize = 12.sp)
