@@ -915,6 +915,7 @@ private fun KlimaPilotApp(appVersion: String) {
                     }
                 },
                 compare = currentAccount?.role == KlimaPilotAccount.ADMIN && RoomThermometerSettings.compare(context),
+                dialogAllowed = currentAccount?.role == KlimaPilotAccount.ADMIN,
                 shareData = if (currentAccount?.role == KlimaPilotAccount.ADMIN) { {
                     roomTempSentId = null
                     roomTempStatusOk = null
@@ -1499,7 +1500,7 @@ private fun TemperatureCard(
                 Text(if (connected) "● Lokal verbunden" else "○ Offline", color = if (connected) Green else Muted, fontSize = 10.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                // Tap opens the room temperature dialog: sensor value, origin of the shown value and
+                // Tap (admin only) opens the room temperature dialog: sensor value, origin of the shown value and
                 // entry of a thermometer reading for the learning in the ioBroker script.
                 var showRoomTemp by remember { mutableStateOf(false) }
                 val model = roomTemp?.models?.get(airconId)
@@ -1510,7 +1511,7 @@ private fun TemperatureCard(
                 val sensorNow = model?.currentSensor()
                 val shownIndoor = sensorNow?.temp ?: state?.indoorTemp?.let { raw -> learned ?: (raw - heatOffset) }
                 Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = state?.indoorTemp != null) { showRoomTemp = true }.padding(horizontal = 4.dp),
+                    Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = roomTemp?.dialogAllowed == true && state?.indoorTemp != null) { showRoomTemp = true }.padding(horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text("INNEN", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
@@ -1524,7 +1525,7 @@ private fun TemperatureCard(
                         Text(String.format(Locale.GERMANY, "gelernt %.1f° (%+.1f)", learned, learned - sensorNow.temp), color = Muted, fontSize = 9.sp)
                     }
                 }
-                if (showRoomTemp) RoomTempDialog(
+                if (showRoomTemp && roomTemp?.dialogAllowed == true) RoomTempDialog(
                     raw = state?.indoorTemp,
                     shown = shownIndoor,
                     model = model,
