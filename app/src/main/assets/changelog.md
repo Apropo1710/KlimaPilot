@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.138 – 27.12.2026
+- Raumtemperatur: Der Dialog mit den gelernten Werten (Antippen von „Innen“) öffnet sich nur noch bei Administratoren. Normale Benutzer sehen weiter Temperatur und Luftfeuchtigkeit, das Antippen bewirkt nichts mehr.
+
 ## 0.5.137 – 26.12.2026
 - Raumtemperatur: Der gelernte Wert auf der Hauptseite stimmt jetzt besser. Bisher zog die App vom aktuellen Fühler eine bis zu 5 Minuten alte Abweichung ab – sprang der Fühler dazwischen, lag die Anzeige leicht über 1 °C daneben. Jetzt rechnet ioBroker den Wert fertig aus und glättet ihn, denn der Fühler springt mit dem Verdichter, der Raum nicht.
 - Treffsicherheit: zeigt zusätzlich die größte Abweichung der letzten 7 Tage und wie oft es 1 °C oder mehr war.

@@ -540,6 +540,8 @@ internal class RoomTempUi(
     val deleteAllHand: ((airconId: String) -> Unit)? = null,
     /** Admin hat „Gelernten Wert zum Vergleich zeigen“ eingeschaltet. */
     val compare: Boolean = false,
+    /** Antippen von „Innen“ öffnet den Raumtemperatur-Dialog mit den gelernten Werten – nur Admin (seit 0.5.138). */
+    val dialogAllowed: Boolean = false,
     /** Admin: alle Lerndaten als JSON-Datei teilen (seit 0.5.127); null = nicht angeboten. */
     val shareData: (() -> Unit)? = null,
 )
