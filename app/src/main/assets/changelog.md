@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.139 – 31.12.2026
+- ioBroker wird entlastet: Die gelernten Werte der Raumthermometer werden nur noch einmal pro Stunde gespeichert statt bei jedem neuen Wert. Anzeige und Lernen laufen unverändert weiter.
+
 ## 0.5.138 – 27.12.2026
 - Raumtemperatur: Der Dialog mit den gelernten Werten (Antippen von „Innen“) öffnet sich nur noch bei Administratoren. Normale Benutzer sehen weiter Temperatur und Luftfeuchtigkeit, das Antippen bewirkt nichts mehr.
 

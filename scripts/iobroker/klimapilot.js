@@ -1162,7 +1162,7 @@ async function roomInput(text) {
         const valid = input.restoreSensor.filter(x => x && typeof x.id === 'string' && typeof x.thermo === 'number' && typeof x.raw === 'number' && typeof x.offset === 'number' && x.f && typeof x.f === 'object');
         if (there.length === 0 && valid.length) {
             sensorData.units[input.airconId] = valid.map(x => Object.assign({}, x, { src: 'shelly', scenario: typeof x.scenario === 'string' ? roomScenarioRename(x.scenario, x) : '' }));
-            await setStateAsync(ROOM_SENSOR_SAMPLES_ID, JSON.stringify(sensorData), true);
+            await roomSensorSave();
             eventLog(input.airconId, `Raumtemperatur: ${valid.length} Raumthermometer-Werte aus der Sicherung eines Handys wiederhergestellt`);
             roomFit(input.airconId, await roomAllSamples(input.airconId));
         }
@@ -1323,6 +1323,26 @@ function roomAccuracySummary(list, t) {
     };
 }
 let roomSensorCache = null;
+// Seit 0.5.139: Die Liste ist weit über 1 MB groß. Neue Paare bleiben daher erst im Speicher und werden
+// einmal je Stunde gesammelt geschrieben (sowie beim Stoppen des Skripts), statt bei jedem Paar.
+// Gelernt wird weiter sofort; bei einem Absturz fehlen höchstens die Paare der letzten Stunde.
+let roomSensorUnsaved = false;
+
+async function roomSensorSave() {
+    if (!roomSensorCache) return;
+    roomSensorUnsaved = false;
+    try {
+        await setStateAsync(ROOM_SENSOR_SAMPLES_ID, JSON.stringify(roomSensorCache), true);
+    } catch (e) {
+        roomSensorUnsaved = true;
+        throw e;
+    }
+}
+
+async function roomSensorFlush() {
+    if (!roomSensorUnsaved) return;
+    try { await roomSensorSave(); } catch (e) { log(`KlimaPilot Raumthermometer speichern: ${e.message}`, 'warn'); }
+}
 
 async function roomSensorSamples() {
     if (roomSensorCache) return roomSensorCache;
@@ -1428,7 +1448,7 @@ async function roomSensorObserve(unit, stat, now) {
     list.push({ id: `s${t}`, src: 'shelly', at: new Date(t).toISOString(), thermo, raw, offset: Math.round((raw - thermo) * 10) / 10, scenario, f, ctx: roomContext(tr, t), age, thr: reading.threshold });
     roomSensorThin(list, scenario);
     roomSensorLast[unit.airconId] = { scenario, raw, thermo };
-    await setStateAsync(ROOM_SENSOR_SAMPLES_ID, JSON.stringify(data), true);
+    roomSensorUnsaved = true;
     roomFit(unit.airconId, await roomAllSamples(unit.airconId));
 }
 
@@ -1928,6 +1948,16 @@ schedule('* * * * *', whenOwner(runSchedules));
 // Seit 0.5.78 keine eigene Minutenabfrage der Anlagen mehr für die Diagnose: die Erreichbarkeit kommt aus der
 // 5-min-Abfrage (pollEnergy), damit die WLAN-Module möglichst wenig belastet werden.
 schedule('* * * * *', whenOwner(watchDiagnostics));
+schedule('33 * * * *', whenOwner(roomSensorFlush));
+// Beim Stoppen (Skript-Aktualisierung, Neustart) noch nicht Gespeichertes sichern. Eine pausierte Kopie
+// schreibt nicht, damit sie den neueren Stand der aktiven Kopie nicht überschreibt.
+onStop(async done => {
+    try {
+        const owner = roomSensorUnsaved ? await readJson(OWNER_ID) : null;
+        if (owner && owner.id === RUN_ID) await roomSensorFlush();
+    } catch (e) { /* Skript endet ohnehin */ }
+    done();
+}, 5000);
 claimOwnership().then(async () => {
     // Start-Eintrag mit kurzer Verzögerung: Beim Aktualisieren aus der App kann die alte Laufzeit noch einen
     // Eintrag schreiben und dabei die Liste ohne diesen überschreiben (Eintrag fehlte seit 28.11. 15:39).
