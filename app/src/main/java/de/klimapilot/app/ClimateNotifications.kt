@@ -189,6 +189,7 @@ internal data class HintSnapshot(
 internal class HintWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        IoBrokerLogin.init(context)
         if (!KlimaNotifications.anyEnabled(context) || KlimaNotifications.permissionNeeded(context)) return Result.success()
         val address = context.getSharedPreferences("klimapilot_settings", Context.MODE_PRIVATE).getString("iobroker_server", null).orEmpty()
         if (address.isBlank()) return Result.success()

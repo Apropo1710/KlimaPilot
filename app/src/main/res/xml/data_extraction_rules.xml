@@ -7,12 +7,14 @@
     Handy hat eine eigene Gerätekennung, nimmt seinen eigenen Android-Namen und wird neu gekoppelt),
   - der Synchronisationszustand (enthält die Installationskennung; zwei Handys mit derselben Kennung
     würden sich gegenseitig Änderungen verschlucken – das neue Handy legt eine eigene an),
+  - die ioBroker-Anmeldung (mit einem Keystore-Schlüssel verschlüsselt, der das Gerät nie verlässt),
   - Reste der früheren GitHub-Anmeldung, Testdaten und der Zustand des Updaters.
   Gleiche Liste in backup_rules.xml (bis Android 11) – beide Dateien gemeinsam pflegen.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="klimapilot_trusted_peers_v1.xml" />
+        <exclude domain="sharedpref" path="klimapilot_iobroker_login.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
         <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
@@ -24,6 +26,7 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="klimapilot_trusted_peers_v1.xml" />
+        <exclude domain="sharedpref" path="klimapilot_iobroker_login.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_a.xml" />
         <exclude domain="sharedpref" path="klimapilot_test_peers_b.xml" />
         <exclude domain="sharedpref" path="klimapilot_peer_event_log.xml" />
