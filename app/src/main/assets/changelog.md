@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.140 – 01.01.2027
+- Ordnung in ioBroker: KlimaPilot legt seine Ordner jetzt vollständig an. Der ioBroker-Admin meldet unter „Gesundheit“ dann keine fehlenden Ordner mehr. An deinen Daten und der Bedienung ändert sich nichts.
+
 ## 0.5.139 – 31.12.2026
 - ioBroker wird entlastet: Die gelernten Werte der Raumthermometer werden nur noch einmal pro Stunde gespeichert statt bei jedem neuen Wert. Anzeige und Lernen laufen unverändert weiter.
 

@@ -494,7 +494,7 @@ internal class ScheduleIoBroker {
                         val definition = JSONObject().put("type", "state")
                             .put("common", JSONObject().put("name", "KlimaPilot – Zeitpläne (werden von KlimaPilot geschrieben)").put("type", "string").put("role", "json").put("read", true).put("write", true))
                             .put("native", JSONObject())
-                        socket.emit("setObject", CONFIG_ID, definition, IoBrokerAck { objectArgs ->
+                        socket.setStateObject(CONFIG_ID, definition, IoBrokerAck { objectArgs ->
                             if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Zeitpläne konnten nicht gespeichert werden."); return@IoBrokerAck }
                             val value = ScheduleJson.configToJson(enabled, items, revision, newSeason, newSeasonAt).toString()
                             socket.emit("setState", CONFIG_ID, JSONObject().put("val", value).put("ack", false), IoBrokerAck { stateArgs ->

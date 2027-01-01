@@ -240,7 +240,7 @@ internal class DiagnosticsIoBroker {
         val definition = JSONObject().put("type", "state")
             .put("common", JSONObject().put("name", name).put("type", "string").put("role", "json").put("read", true).put("write", true))
             .put("native", JSONObject())
-        socket.emit("setObject", id, definition, IoBrokerAck { objectArgs ->
+        socket.setStateObject(id, definition, IoBrokerAck { objectArgs ->
             if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { done(false); return@IoBrokerAck }
             socket.emit("setState", id, JSONObject().put("val", value.toString()).put("ack", false), IoBrokerAck { stateArgs ->
                 done(stateArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } == null)
