@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppDiagnostics.init(this)
         EventJournal.init(this)
+        IoBrokerLogin.init(this)
+        IoBrokerLogin.appStarted()
         // Occasional background check for filter, schedule and reachability hints.
         runCatching { KlimaNotifications.schedule(this) }
         val installedAppVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unbekannt"
@@ -713,6 +715,8 @@ private fun KlimaPilotApp(appVersion: String) {
             LocalDensity.current.fontScale * (currentAccount?.fontScale ?: 1.0f)
         )
     ) {
+    // Ohne Kontenliste (neues Handy) die Einrichtung nach der Eingabe gleich fortsetzen.
+    IoBrokerLoginDialog(onSaved = { if (accountRegistry == null) loadAccounts() })
     if (!accountAuthenticated || currentAccount == null) {
         KlimaPilotAccountLoginScreen(
             registry = accountRegistry,
@@ -724,10 +728,10 @@ private fun KlimaPilotApp(appVersion: String) {
             status = accountStatus,
             ioBrokerAddress = accountIoBrokerAddress,
             onIoBrokerAddress = { accountIoBrokerAddress = it },
-            onLoadExistingAccounts = { loadExistingAccountsFromIoBroker() },
-            onConnectManualAddress = { connectManualIoBrokerAddress() },
+            onLoadExistingAccounts = { IoBrokerLogin.retryNow(); loadExistingAccountsFromIoBroker() },
+            onConnectManualAddress = { IoBrokerLogin.retryNow(); connectManualIoBrokerAddress() },
             onScanSetupQr = { scanSetupQrCode() },
-            onReload = { loadAccounts() },
+            onReload = { IoBrokerLogin.retryNow(); loadAccounts() },
             onSubmit = { submitAccountLogin() }
         )
     } else if (showManager && currentAccount?.role == KlimaPilotAccount.ADMIN) {
@@ -1739,12 +1743,20 @@ private fun IoBrokerConnectionSettingsCard(expanded: Boolean, onExpandedChange: 
                         .putString("klimapilot_iobroker_protocol", if (secure) "wss" else "ws")
                         .putString("iobroker_server", url).apply()
                     testing = true; status = "Verbindung wird geprüft …"
+                    IoBrokerLogin.retryNow()
                     IoBrokerClient.connect(url, subscribeAll = false) { connected, message ->
                         IoBrokerClient.disconnect()
                         testing = false
                         status = if (connected) "Verbindung erfolgreich: $message" else "Verbindung fehlgeschlagen: $message"
                     }
                 }, enabled = valid && !testing, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(if (testing) "Prüfe …" else "Testen", fontSize = 13.sp) }
+            }
+            Text(
+                if (IoBrokerLogin.username.isBlank()) "ioBroker-Anmeldung: nicht hinterlegt" else "ioBroker-Anmeldung: ${IoBrokerLogin.username}",
+                color = Muted, fontSize = 11.sp
+            )
+            OutlinedButton(onClick = { IoBrokerLogin.open() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (IoBrokerLogin.username.isBlank()) "Benutzer und Passwort hinterlegen" else "Benutzer und Passwort ändern", fontSize = 13.sp)
             }
             if (status.isNotBlank()) Text(status, color = if (status.contains("fehlgeschlagen") || status.contains("Bitte")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
