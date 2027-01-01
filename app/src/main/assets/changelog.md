@@ -2,6 +2,9 @@
 
 Neueste Version oben. Für jede Version braucht es hier einen Eintrag „## <Version> – <Datum>“, sonst bricht der App-Build ab.
 
+## 0.5.142 – 01.01.2027
+- Behoben: Nach einem Verbindungsabriss (z. B. Wechsel zwischen WLAN und mobilen Daten) konnte sich die App doppelt mit ioBroker verbinden. Das kostete unnötig Akku und belastete ioBroker.
+
 ## 0.5.141 – 01.01.2027
 - Neu: Anmeldung am ioBroker mit Benutzer und Passwort. Damit kannst du den WebSocket-Adapter (ws.0) mit einem Passwort schützen. Die Zugangsdaten liegen verschlüsselt auf diesem Handy.
 - Eintragen: Einstellungen → „ioBroker-Verbindung“ → „Benutzer und Passwort hinterlegen“.
