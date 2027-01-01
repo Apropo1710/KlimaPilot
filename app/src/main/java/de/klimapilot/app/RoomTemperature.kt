@@ -294,7 +294,7 @@ internal class RoomTempIoBroker {
                 .put("common", JSONObject().put("name", "KlimaPilot – Raumtemperatur: Thermometerwert aus der App (wird von KlimaPilot geschrieben)")
                     .put("type", "string").put("role", "json").put("read", true).put("write", true))
                 .put("native", JSONObject())
-            socket.emit("setObject", INPUT_ID, definition, IoBrokerAck { objectArgs ->
+            socket.setStateObject(INPUT_ID, definition, IoBrokerAck { objectArgs ->
                 if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Messwert konnte nicht gesendet werden."); return@IoBrokerAck }
                 socket.emit("setState", INPUT_ID, JSONObject().put("val", input.toString()).put("ack", false), IoBrokerAck { stateArgs ->
                     if (stateArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) finish(null, "Messwert konnte nicht gesendet werden.")
@@ -310,7 +310,7 @@ internal class RoomTempIoBroker {
                 .put("common", JSONObject().put("name", "KlimaPilot – Betriebsdaten einmal prüfen: beliebigen Wert setzen")
                     .put("type", "string").put("role", "text").put("read", true).put("write", true))
                 .put("native", JSONObject())
-            socket.emit("setObject", PROBE_ID, definition, IoBrokerAck { objectArgs ->
+            socket.setStateObject(PROBE_ID, definition, IoBrokerAck { objectArgs ->
                 if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Prüfung konnte nicht gestartet werden."); return@IoBrokerAck }
                 socket.emit("setState", PROBE_ID, JSONObject().put("val", "start ${System.currentTimeMillis()}").put("ack", false), IoBrokerAck { stateArgs ->
                     if (stateArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) finish(null, "Prüfung konnte nicht gestartet werden.")
@@ -362,7 +362,7 @@ internal class RoomTempIoBroker {
                 .put("common", JSONObject().put("name", "KlimaPilot – Raumthermometer je Anlage (airconId → Datenpunkt; leer = automatisch nach Raumname)")
                     .put("type", "string").put("role", "json").put("read", true).put("write", true))
                 .put("native", JSONObject())
-            socket.emit("setObject", SENSORS_ID, definition, IoBrokerAck { objectArgs ->
+            socket.setStateObject(SENSORS_ID, definition, IoBrokerAck { objectArgs ->
                 if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Zuordnung konnte nicht gespeichert werden."); return@IoBrokerAck }
                 val json = JSONObject().apply { map.filterValues { it.isNotBlank() }.forEach { (k, v) -> put(k, v) } }
                 socket.emit("setState", SENSORS_ID, JSONObject().put("val", json.toString()).put("ack", true), IoBrokerAck { stateArgs ->

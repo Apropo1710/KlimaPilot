@@ -210,7 +210,7 @@ internal class FilterIoBroker {
                 val definition = JSONObject().put("type", "state")
                     .put("common", JSONObject().put("name", "KlimaPilot – Filter-Erinnerung (wird von KlimaPilot geschrieben)").put("type", "string").put("role", "json").put("read", true).put("write", true))
                     .put("native", JSONObject())
-                socket.emit("setObject", CONFIG_ID, definition, IoBrokerAck { objectArgs ->
+                socket.setStateObject(CONFIG_ID, definition, IoBrokerAck { objectArgs ->
                     if (objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) { finish(null, "Filter-Erinnerung konnte nicht gespeichert werden."); return@IoBrokerAck }
                     socket.emit("setState", CONFIG_ID, JSONObject().put("val", next.toJson().toString()).put("ack", false), IoBrokerAck { stateArgs ->
                         if (stateArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL } != null) finish(null, "Filter-Erinnerung konnte nicht gespeichert werden.")

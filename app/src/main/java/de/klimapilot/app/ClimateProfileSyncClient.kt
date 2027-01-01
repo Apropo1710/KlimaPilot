@@ -122,7 +122,7 @@ internal class ClimateProfileSyncClient(private val peerLog: ClimatePeerEventLog
             val definition = JSONObject().put("type", "state")
                 .put("common", JSONObject().put("name", "KlimaPilot profile sync event").put("type", "string").put("role", "json").put("read", true).put("write", true))
                 .put("native", JSONObject())
-            socket.emit("setObject", id, definition, IoBrokerAck objectCallback@{ objectArgs ->
+            socket.setStateObject(id, definition, IoBrokerAck objectCallback@{ objectArgs ->
                 val objectError = objectArgs.firstOrNull()?.takeUnless { it == JSONObject.NULL }
                 if (objectError != null) { done(uploaded, "Synchronisierungsereignis konnte in ioBroker nicht angelegt werden: $objectError"); return@objectCallback }
                 socket.emit("setState", id, JSONObject().put("val", event.toString()).put("ack", false), IoBrokerAck stateCallback@{ stateArgs ->

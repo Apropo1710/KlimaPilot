@@ -338,7 +338,7 @@ internal class EnergyIoBroker {
                     val definition = JSONObject().put("type", "state")
                         .put("common", JSONObject().put("name", "KlimaPilot Energie – Konfiguration").put("type", "string").put("role", "json").put("read", true).put("write", true))
                         .put("native", JSONObject())
-                    socket.emit("setObject", CONFIG_ID, definition, IoBrokerAck objectCallback@{ objectArgs ->
+                    socket.setStateObject(CONFIG_ID, definition, IoBrokerAck objectCallback@{ objectArgs ->
                         if (err(objectArgs) != null) { finish(null, "Energie-Konfiguration konnte nicht angelegt werden: ${err(objectArgs)}"); return@objectCallback }
                         socket.emit("setState", CONFIG_ID, JSONObject().put("val", config.toString()).put("ack", false), IoBrokerAck stateCallback@{ stateArgs ->
                             if (err(stateArgs) != null) { finish(null, "Energie-Konfiguration konnte nicht gespeichert werden: ${err(stateArgs)}"); return@stateCallback }
